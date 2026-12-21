@@ -1,0 +1,50 @@
+name: Build Windows ZIP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Publish win-x64 single-file ZIP
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Fetch & verify WinDivert (pinned SHA256)
+        shell: pwsh
+        run: ./scripts/fetch-windivert.ps1
+
+      - name: Publish single-file win-x64
+        run: >
+          dotnet publish src/LocalDPI.App
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:DebugType=none
+          -o publish/LocalDPI
+
+      - name: Assemble package
+        shell: pwsh
+        run: |
+          Copy-Item artifacts/windivert/WinDivert.dll publish/LocalDPI/
+          Copy-Item artifacts/windivert/WinDivert64.sys publish/LocalDPI/
+          Copy-Item third_party/windivert/LICENSE.txt publish/LocalDPI/LICENSE.WinDivert.txt
+          Copy-Item README.md publish/LocalDPI/
+          $zip = "LocalDPI-win-x64-${{ github.run_number }}.zip"
+          Compress-Archive -Path publish/LocalDPI/* -DestinationPath $zip -Force
+          Write-Host "Package: $zip"
+          Get-ChildItem publish/LocalDPI | Select-Object Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalDPI-win-x64
+          path: LocalDPI-win-x64-*.zip
+          if-no-files-found: error
