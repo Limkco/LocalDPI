@@ -21,8 +21,29 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      # 构建输出落盘；错误转成 GitHub 注解，便于从 API 读取失败原因
       - name: Restore & Build
-        run: dotnet build LocalDPI.sln -c Release
+        shell: bash
+        run: |
+          set +e
+          dotnet build LocalDPI.sln -c Release 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "error [A-Z]+[0-9]+" build.log | sort -u | head -60 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit $status
 
       - name: Run unit tests
-        run: dotnet run --project tests/LocalDPI.Tests -c Release --no-build
+        shell: bash
+        run: |
+          set +e
+          dotnet run --project tests/LocalDPI.Tests -c Release --no-build 2>&1 | tee test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^\[FAIL\]|^  - " test.log | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit $status

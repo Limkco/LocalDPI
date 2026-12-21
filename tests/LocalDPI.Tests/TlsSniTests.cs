@@ -35,8 +35,8 @@ internal static class TlsSniTests
 
     public static void Not_Handshake()
     {
-        // TLS change_cipher_spec record
-        var data = new byte[] { 0x14, 0x03, 0x03, 0x00, 0x01, 0x01 };
+        // TLS change_cipher_spec record（≥9 字节以越过长度预检）
+        var data = new byte[] { 0x14, 0x03, 0x03, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00 };
         var status = ClientHelloParser.TryParse(data, out _, out _, out _);
         T.Eq(HelloParseStatus.NotHandshake, status, "非握手记录");
 

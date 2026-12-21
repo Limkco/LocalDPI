@@ -40,10 +40,10 @@ internal static class TlsFixture
             var host = System.Text.Encoding.ASCII.GetBytes(sni);
             int sniExtLen = 2 + 1 + 2 + host.Length; // list_len + name_type + name_len + name
             WriteU16(ext, 0x0000); // server_name
-            WriteU16(ext, sniExtLen);
-            WriteU16(ext, sniExtLen - 2); // server_name_list length
+            WriteU16(ext, (ushort)sniExtLen);
+            WriteU16(ext, (ushort)(sniExtLen - 2)); // server_name_list length
             ext.WriteByte(0x00); // host_name
-            WriteU16(ext, host.Length);
+            WriteU16(ext, (ushort)host.Length);
             ext.Write(host, 0, host.Length);
         }
 
@@ -51,7 +51,7 @@ internal static class TlsFixture
         {
             var pad = new byte[4];
             WriteU16(ext, 0x0015); // padding
-            WriteU16(ext, pad.Length);
+            WriteU16(ext, (ushort)pad.Length);
             ext.Write(pad, 0, pad.Length);
         }
 

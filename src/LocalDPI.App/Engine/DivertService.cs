@@ -367,7 +367,7 @@ public sealed class DivertService : IDisposable
             }
         }
 
-        var result = _engine.OnOutbound(packet, packetLength, now);
+        var result = _engine!.OnOutbound(packet, packetLength, now);
         LogEvents(result.Events);
         ExecutePlan(packet, packetLength, packetInfo, result.Plan, address);
         FlushExpiredBuffers(now);

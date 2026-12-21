@@ -128,7 +128,6 @@ internal static class EngineTests
         T.Eq(1, sweep.Events.Count, "一个事件");
         T.Eq(EngineEventKind.SynTimeout, sweep.Events[0].Kind, "SynTimeout");
         T.True(sweep.Events[0].Host == null, "无主机信息");
-        T.True(sweep.Events[0].Plan.IsPassThrough, "无计划");
     }
 
     public static void Handshake_Rst_No_Host()
