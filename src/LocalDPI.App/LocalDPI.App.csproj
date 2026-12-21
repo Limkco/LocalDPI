@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>LocalDPI.App</RootNamespace>
+    <AssemblyName>LocalDPI</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 允许在 Linux CI 上交叉构建 net8.0-windows 目标 -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+    <Description>本地 DPI 干扰处理工具（WinDivert + 策略引擎）</Description>
+    <Version>0.1.0</Version>
+    <Product>LocalDPI</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LocalDPI.Core\LocalDPI.Core.csproj" />
+  </ItemGroup>
+
+</Project>
