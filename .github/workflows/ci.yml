@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Build & Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.1.0
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: 8.0.x
+
+      # 构建输出落盘；错误转成 GitHub 注解，便于从 API 读取失败原因
+      - name: Restore & Build
+        shell: bash
+        run: |
+          set +e
+          dotnet build LocalDPI.sln -c Release 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "error [A-Z]+[0-9]+" build.log | sort -u | head -60 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit $status
+
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set +e
+          dotnet run --project tests/LocalDPI.Tests -c Release --no-build 2>&1 | tee test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^\[FAIL\]|^  - " test.log | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          summary=$(grep -E "^合计" test.log | tail -1)
+          if [ -n "$summary" ]; then
+            echo "::notice title=单元测试(${{ matrix.os }})::${summary}"
+            echo "### 单元测试 · ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
+            echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+            grep -E "^\[PASS\]|^\[FAIL\]" test.log >> "$GITHUB_STEP_SUMMARY"
+            echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "$summary" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $status

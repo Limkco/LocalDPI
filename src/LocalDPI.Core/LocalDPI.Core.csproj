@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>LocalDPI.Core</RootNamespace>
+    <AssemblyName>LocalDPI.Core</AssemblyName>
+    <Description>跨平台可测试的包解析、策略引擎与学习持久化核心库</Description>
+  </PropertyGroup>
+
+</Project>

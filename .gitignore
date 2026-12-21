@@ -1,0 +1,18 @@
+# build outputs
+bin/
+obj/
+publish/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+
+# fetched third-party binaries (downloaded by scripts/fetch-windivert.ps1)
+third_party/windivert/runtime/
+
+# local syntax-check tooling
+.syntaxcheck/
+
+# logs
+*.log

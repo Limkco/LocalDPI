@@ -1,0 +1,217 @@
+using LocalDPI.App.Engine;
+using LocalDPI.Core.Learning;
+
+namespace LocalDPI.App.Ui;
+
+/// <summary>
+/// 主界面：只保留 启动/停止、状态，以及一个可折叠语义的“高级”区
+/// （QUIC 开关、学习记录查看/清除）。
+/// </summary>
+public sealed class MainForm : Form
+{
+    private readonly LearningStore _store;
+    private readonly AppConfig _config;
+    private readonly DivertService _service;
+    private readonly System.Windows.Forms.Timer _uiTimer;
+
+    private readonly Label _title = new();
+    private readonly Button _toggleButton = new();
+    private readonly Label _statusLabel = new();
+    private readonly Label _hintLabel = new();
+    private readonly GroupBox _advancedGroup = new();
+    private readonly CheckBox _quicCheckBox = new();
+    private readonly Label _quicNoteLabel = new();
+    private readonly Button _recordsButton = new();
+    private readonly Button _clearButton = new();
+
+    public MainForm(LearningStore store, AppConfig config)
+    {
+        _store = store;
+        _config = config;
+        _service = new DivertService(store, config);
+
+        Text = "LocalDPI";
+        ClientSize = new Size(470, 320);
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = new Font("Microsoft YaHei UI", 9F);
+
+        _title.Text = "LocalDPI — 本地 DPI 干扰处理";
+        _title.Font = new Font(Font.FontFamily, 13F, FontStyle.Bold);
+        _title.Location = new Point(18, 14);
+        _title.AutoSize = true;
+
+        _toggleButton.Text = "启动";
+        _toggleButton.Location = new Point(18, 52);
+        _toggleButton.Size = new Size(130, 46);
+        _toggleButton.Font = new Font(Font.FontFamily, 12F, FontStyle.Bold);
+        _toggleButton.Click += OnToggleClick;
+
+        _statusLabel.Text = "状态：未运行";
+        _statusLabel.Location = new Point(164, 56);
+        _statusLabel.Size = new Size(290, 40);
+        _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
+
+        _hintLabel.Text = "启动后直接用浏览器访问网站即可，无需任何配置。";
+        _hintLabel.ForeColor = System.Drawing.Color.Gray;
+        _hintLabel.Location = new Point(20, 106);
+        _hintLabel.AutoSize = true;
+
+        _advancedGroup.Text = "高级";
+        _advancedGroup.Location = new Point(14, 134);
+        _advancedGroup.Size = new Size(442, 172);
+
+        _quicCheckBox.Text = "阻断 QUIC（UDP 443，强制浏览器回退 TCP）";
+        _quicCheckBox.Checked = _config.BlockQuic;
+        _quicCheckBox.Location = new Point(16, 24);
+        _quicCheckBox.AutoSize = true;
+        _quicCheckBox.CheckedChanged += OnQuicChanged;
+
+        _quicNoteLabel.Text =
+            "副作用：HTTP/3 站点回退到 TCP（可能略慢）；个别依赖 QUIC 的应用会受影响。";
+        _quicNoteLabel.ForeColor = System.Drawing.Color.Gray;
+        _quicNoteLabel.Location = new Point(18, 52);
+        _quicNoteLabel.Size = new Size(410, 32);
+
+        _recordsButton.Text = "学习记录…";
+        _recordsButton.Location = new Point(16, 94);
+        _recordsButton.Size = new Size(120, 30);
+        _recordsButton.Click += OnRecordsClick;
+
+        _clearButton.Text = "清除学习记录";
+        _clearButton.Location = new Point(146, 94);
+        _clearButton.Size = new Size(120, 30);
+        _clearButton.Click += OnClearClick;
+
+        var storeLabel = new Label
+        {
+            Text = "记录重启后自动恢复，7 天过期回退。",
+            ForeColor = System.Drawing.Color.Gray,
+            Location = new Point(16, 134),
+            AutoSize = true,
+        };
+
+        _advancedGroup.Controls.AddRange(new Control[]
+        {
+            _quicCheckBox, _quicNoteLabel, _recordsButton, _clearButton, storeLabel,
+        });
+
+        Controls.AddRange(new Control[]
+        {
+            _title, _toggleButton, _statusLabel, _hintLabel, _advancedGroup,
+        });
+
+        _uiTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+        _uiTimer.Tick += (_, _) => UpdateStatus();
+        _uiTimer.Start();
+
+        FormClosing += (_, _) =>
+        {
+            _uiTimer.Stop();
+            try
+            {
+                _service.Stop();
+            }
+            catch
+            {
+                // 关闭阶段忽略
+            }
+        };
+    }
+
+    private void OnToggleClick(object? sender, EventArgs e)
+    {
+        if (_service.IsRunning)
+        {
+            try
+            {
+                _service.Stop();
+                UpdateStatus();
+            }
+            catch (Exception ex)
+            {
+                ShowError("停止失败", ex);
+            }
+
+            return;
+        }
+
+        try
+        {
+            _service.Start();
+            Log.Info("界面：已启动");
+        }
+        catch (Exception ex)
+        {
+            _service.LastError = ex.Message;
+            Log.Error("启动失败: " + ex.Message);
+            MessageBox.Show(
+                this,
+                "启动失败：\n" + ex.Message +
+                "\n\n请确认：\n1) WinDivert.dll 与程序在同一目录；\n2) 以管理员身份运行；\n3) 杀毒软件未拦截驱动。",
+                "LocalDPI",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+        }
+
+        UpdateStatus();
+    }
+
+    private void OnQuicChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            _service.SetQuicBlock(_quicCheckBox.Checked);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("切换 QUIC 阻断失败: " + ex.Message);
+        }
+    }
+
+    private void OnRecordsClick(object? sender, EventArgs e)
+    {
+        using var form = new LearningForm(_store);
+        form.ShowDialog(this);
+    }
+
+    private void OnClearClick(object? sender, EventArgs e)
+    {
+        var confirm = MessageBox.Show(
+            this,
+            "确定清除全部学习记录？下次访问各网站将从直连档位重新尝试。",
+            "LocalDPI",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question);
+        if (confirm == DialogResult.Yes)
+        {
+            _store.Clear();
+            Log.Info("界面：学习记录已清除");
+        }
+    }
+
+    private void UpdateStatus()
+    {
+        if (_service.IsRunning)
+        {
+            var s = _service.GetStats();
+            string quic = _service.QuicBlockEnabled ? "QUIC已阻断" : "QUIC放行";
+            _statusLabel.Text =
+                $"状态：运行中 · 包 {s.Packets}\n成功 {s.Succeeded} · 失败 {s.Failed} · 切换 {s.Switches} · {quic}";
+            _toggleButton.Text = "停止";
+        }
+        else
+        {
+            _statusLabel.Text = _service.LastError != null
+                ? "状态：未运行（上次启动失败）"
+                : "状态：未运行";
+            _toggleButton.Text = "启动";
+        }
+    }
+
+    private static void ShowError(string title, Exception ex)
+    {
+        MessageBox.Show(title + "：\n" + ex.Message, "LocalDPI", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+}
