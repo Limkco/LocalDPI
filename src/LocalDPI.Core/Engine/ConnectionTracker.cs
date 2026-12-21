@@ -49,7 +49,6 @@ public sealed class ConnectionTracker
         public bool SawSyn;
         public bool SawSynAck;
         public bool HasFirstData;
-        public bool Finished;
         public long FirstDataTime;
         public string? Host;
         public StrategyKind Strategy;
@@ -149,7 +148,7 @@ public sealed class ConnectionTracker
 
         if (packet.TcpRst)
         {
-            if (_flows.TryGetValue(key, out var rstFlow) && !rstFlow.Finished)
+            if (_flows.TryGetValue(key, out var rstFlow))
             {
                 _flows.Remove(key);
                 if (rstFlow.HasFirstData)
@@ -229,7 +228,7 @@ public sealed class ConnectionTracker
         {
             var flow = kv.Value;
 
-            if (flow.HasFirstData && !flow.Finished &&
+            if (flow.HasFirstData &&
                 nowMs - flow.FirstDataTime >= _responseTimeoutMs)
             {
                 (signals ??= new List<FlowSignal>()).Add(

@@ -46,4 +46,13 @@ jobs:
               echo "::error::${line}"
             done
           fi
+          summary=$(grep -E "^合计" test.log | tail -1)
+          if [ -n "$summary" ]; then
+            echo "::notice title=单元测试(${{ matrix.os }})::${summary}"
+            echo "### 单元测试 · ${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
+            echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+            grep -E "^\[PASS\]|^\[FAIL\]" test.log >> "$GITHUB_STEP_SUMMARY"
+            echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "$summary" >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit $status
