@@ -2,6 +2,16 @@ name: Build Windows ZIP
 
 on:
   workflow_dispatch:
+  # TEMP(dev): 开发分支 push 触发以验证打包流水线；验证后移除，交付仅保留手动触发
+  # （GitHub 限制：workflow_dispatch 只能在工作流位于默认分支后使用）
+  push:
+    branches:
+      - 'arena/**'
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'third_party/**'
+      - '.github/workflows/release.yml'
 
 jobs:
   build:
