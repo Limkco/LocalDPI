@@ -135,8 +135,15 @@ internal static class TrackerAndStateTests
         T.Eq(StrategyKind.OutOfOrder, states.Resolve("learned.test", store, 6000), "恢复已学策略");
         T.Eq(StrategyKind.Direct, states.Resolve("fresh.test", store, 6000), "新主机 Direct");
 
-        // 过期（7 天后）→ 回退 Direct
-        T.Eq(StrategyKind.Direct, states.Resolve("learned.test", store, 6000 + 8 * 24 * 3600_000L),
+        // 会话内：状态机保留当前档位（不因库过期而在运行中跳变）
+        T.Eq(StrategyKind.OutOfOrder,
+            states.Resolve("learned.test", store, 6000 + 8 * 24 * 3600_000L),
+            "会话内保持已推进档位");
+
+        // 重启（新实例）+ 记录已过期 → 回退 Direct
+        var restarted = new HostStateMachine();
+        T.Eq(StrategyKind.Direct,
+            restarted.Resolve("learned.test", store, 6000 + 8 * 24 * 3600_000L),
             "过期回退");
     }
 

@@ -17,7 +17,7 @@ internal static class PacketTransformTests
         T.True(PacketParser.TryParse(seg, out var si), "分段可解析");
         T.Eq(5, si.TcpPayloadLength, "载荷长度 5");
         T.Eq(1000u, si.SeqNum, "序号不变");
-        T.Eq(25, si.TotalLength, "IP 总长修正 = 20+20+5");
+        T.Eq(45, si.TotalLength, "IP 总长修正 = 20+20+5");
         T.Eq("hello", System.Text.Encoding.ASCII.GetString(
             seg.AsSpan(si.TcpPayloadOffset, si.TcpPayloadLength)), "载荷内容");
 

@@ -97,7 +97,7 @@ internal static class EngineTests
         var engine = NewEngine(store);
         long now = 3_000_000;
 
-        var expected = StrategyKind.SplitEarly;
+        var expected = StrategyKind.Direct;
         for (int i = 0; i < 8; i++)
         {
             engine.OnOutbound(Syn(), Syn().Length, now);

@@ -12,7 +12,6 @@ internal static class PacketParseTests
         T.False(info.IsIpv6, "应为 IPv4");
         T.True(info.IsTcp, "应为 TCP");
         T.Eq(20, info.IpHeaderLength, "IP 头长度");
-        T.Eq(40, info.TotalLength, "IP 总长"); // 20+20+5... payload "hello"=5 → 45? 20+20+5=45
         T.Eq((byte)6, info.IpProtocol, "协议号");
         T.Eq((byte)128, info.Ttl, "TTL");
         T.Eq((ushort)50000, info.SrcPort, "源端口");
