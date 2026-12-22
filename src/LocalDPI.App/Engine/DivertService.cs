@@ -38,6 +38,8 @@ public sealed class DivertService : IDisposable
     private System.Threading.Timer? _sweepTimer;
     private volatile bool _running;
     private long _pkts;
+    private long _pktsIn;
+    private long _pktsOut;
 
     private readonly Dictionary<FlowKey, HandshakeBuffer> _handshakeBuffers = new();
 
@@ -53,7 +55,14 @@ public sealed class DivertService : IDisposable
 
     public string? LastError { get; set; }
 
-    public readonly record struct Stats(long Packets, long Succeeded, long Failed, long Switches);
+    public readonly record struct Stats(
+        long Packets,
+        long Succeeded,
+        long Failed,
+        long Switches,
+        long Inbound,
+        long Outbound,
+        long SynTimeouts);
 
     private enum BufferAction
     {
@@ -92,6 +101,8 @@ public sealed class DivertService : IDisposable
             _engine = new PolicyEngine(_store);
             _handshakeBuffers.Clear();
             _pkts = 0;
+            _pktsIn = 0;
+            _pktsOut = 0;
 
             _tcpHandle = OpenHandle(TcpFilter, 0);
             try
@@ -206,10 +217,17 @@ public sealed class DivertService : IDisposable
         {
             if (_engine == null)
             {
-                return new Stats(_pkts, 0, 0, 0);
+                return new Stats(_pkts, 0, 0, 0, _pktsIn, _pktsOut, 0);
             }
 
-            return new Stats(_pkts, _engine.StatsSucceeded, _engine.StatsFailed, _engine.StatsSwitches);
+            return new Stats(
+                _pkts,
+                _engine.StatsSucceeded,
+                _engine.StatsFailed,
+                _engine.StatsSwitches,
+                _pktsIn,
+                _pktsOut,
+                _engine.StatsSynTimeouts);
         }
     }
 
@@ -340,10 +358,12 @@ public sealed class DivertService : IDisposable
 
             if (address.Outbound)
             {
+                _pktsOut++;
                 ProcessOutbound(buffer, length, info, now, address);
             }
             else
             {
+                _pktsIn++;
                 var result = _engine.OnInbound(buffer, length, now);
                 LogEvents(result.Events);
                 Send(buffer, length, ref address);
@@ -673,7 +693,8 @@ public sealed class DivertService : IDisposable
             string next = e.NextStrategy.HasValue
                 ? " → " + StrategyLadder.ToName(e.NextStrategy.Value)
                 : string.Empty;
-            Log.Info($"event={e.Kind} host={host} strategy={strategy}{next}");
+            string detail = string.IsNullOrEmpty(e.Detail) ? string.Empty : $" flow={e.Detail}";
+            Log.Info($"event={e.Kind} host={host} strategy={strategy}{next}{detail}");
         }
     }
 

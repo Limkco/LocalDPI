@@ -268,8 +268,15 @@ public sealed class MainForm : Form
             var s = _service.GetStats();
             string quic = _service.QuicBlockEnabled ? "QUIC已阻断" : "QUIC放行";
             _statusLabel.Text =
-                $"状态：运行中 · 包 {s.Packets}\n成功 {s.Succeeded} · 失败 {s.Failed} · 切换 {s.Switches} · {quic}";
+                $"状态：运行中 · 包 {s.Packets}（入 {s.Inbound} · 出 {s.Outbound}）\n" +
+                $"成功 {s.Succeeded} · 失败 {s.Failed} · 切换 {s.Switches} · SYN超时 {s.SynTimeouts} · {quic}";
             _toggleButton.Text = "停止";
+
+            // 网络级失败提示：SYN 超时不是策略可控的问题，如实呈现避免误解
+            _hintLabel.Text = s.SynTimeouts >= 50
+                ? $"提示：SYN 超时已 {s.SynTimeouts} 次——多为网络级丢弃/IP 封锁（非策略可控），" +
+                  "可对照日志 flow= 字段查看目标地址。"
+                : "启动后直接用浏览器访问网站即可，无需任何配置。";
         }
         else
         {
@@ -277,6 +284,7 @@ public sealed class MainForm : Form
                 ? "状态：未运行（上次启动失败）"
                 : "状态：未运行";
             _toggleButton.Text = "启动";
+            _hintLabel.Text = "启动后直接用浏览器访问网站即可，无需任何配置。";
         }
     }
 

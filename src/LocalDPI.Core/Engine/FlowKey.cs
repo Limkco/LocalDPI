@@ -60,6 +60,54 @@ public readonly struct FlowKey : IEquatable<FlowKey>
             localP, remoteP, isIpv6);
     }
 
+    /// <summary>诊断用四元组描述："本地ip:port -&gt; 远端ip:port"。</summary>
+    public string Describe()
+    {
+        Span<byte> l = stackalloc byte[16];
+        Span<byte> r = stackalloc byte[16];
+        WriteUInt64Big(l, _local0);
+        WriteUInt64Big(l[8..], _local1);
+        WriteUInt64Big(r, _remote0);
+        WriteUInt64Big(r[8..], _remote1);
+        return $"{FormatAddr(l)}:{_localPort} -> {FormatAddr(r)}:{_remotePort}";
+    }
+
+    private static void WriteUInt64Big(Span<byte> b, ulong v)
+    {
+        for (int i = 7; i >= 0; i--)
+        {
+            b[i] = (byte)(v & 0xFF);
+            v >>= 8;
+        }
+    }
+
+    private static string FormatAddr(ReadOnlySpan<byte> a)
+    {
+        bool v4 = true;
+        for (int i = 4; i < 16; i++)
+        {
+            if (a[i] != 0)
+            {
+                v4 = false;
+                break;
+            }
+        }
+
+        if (v4)
+        {
+            return $"{a[0]}.{a[1]}.{a[2]}.{a[3]}";
+        }
+
+        // IPv6：8 组 16 进制
+        var parts = new string[8];
+        for (int i = 0; i < 8; i++)
+        {
+            parts[i] = ((a[i * 2] << 8) | a[(i * 2) + 1]).ToString("x");
+        }
+
+        return string.Join(':', parts);
+    }
+
     private static ulong ReadUInt64Big(ReadOnlySpan<byte> b)
     {
         ulong v = 0;

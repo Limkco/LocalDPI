@@ -28,18 +28,27 @@ public enum EngineEventKind
 
 public readonly struct EngineEvent
 {
-    public EngineEvent(EngineEventKind kind, string? host, StrategyKind strategy, StrategyKind? nextStrategy)
+    public EngineEvent(
+        EngineEventKind kind,
+        string? host,
+        StrategyKind strategy,
+        StrategyKind? nextStrategy,
+        string? detail = null)
     {
         Kind = kind;
         Host = host;
         Strategy = strategy;
         NextStrategy = nextStrategy;
+        Detail = detail;
     }
 
     public EngineEventKind Kind { get; }
     public string? Host { get; }
     public StrategyKind Strategy { get; }
     public StrategyKind? NextStrategy { get; }
+
+    /// <summary>附加诊断信息（如 SynTimeout 的 flow 四元组）。</summary>
+    public string? Detail { get; }
 }
 
 public sealed class EngineResult
@@ -56,6 +65,9 @@ public sealed class PolicyEngineOptions
     public int SynTimeoutMs { get; set; } = 3000;
     public int ResponseTimeoutMs { get; set; } = 3000;
     public int IdleTimeoutMs { get; set; } = 60000;
+
+    /// <summary>首数据后多长时间内的 RST 才算 DPI 干扰（超出视为正常关闭）。</summary>
+    public int BlockedWindowMs { get; set; } = 2000;
 }
 
 /// <summary>
@@ -76,12 +88,16 @@ public sealed class PolicyEngine
         _tracker = new ConnectionTracker(
             _options.SynTimeoutMs,
             _options.ResponseTimeoutMs,
-            _options.IdleTimeoutMs);
+            _options.IdleTimeoutMs,
+            _options.BlockedWindowMs);
     }
 
     public long StatsSucceeded { get; private set; }
     public long StatsFailed { get; private set; }
     public long StatsSwitches { get; private set; }
+
+    /// <summary>SYN 超时累计（网络级失败，非策略可控，UI 单独呈现）。</summary>
+    public long StatsSynTimeouts { get; private set; }
 
     public LearningStore Store => _store;
     public HostStateMachine States => _states;
@@ -223,13 +239,16 @@ public sealed class PolicyEngine
             case FlowSignalKind.HandshakeReset:
                 StatsFailed++;
                 result.Events.Add(new EngineEvent(
-                    EngineEventKind.HandshakeReset, null, StrategyKind.Direct, null));
+                    EngineEventKind.HandshakeReset, null, StrategyKind.Direct, null,
+                    signal.Key.Describe()));
                 break;
 
             case FlowSignalKind.SynTimeout:
                 StatsFailed++;
+                StatsSynTimeouts++;
                 result.Events.Add(new EngineEvent(
-                    EngineEventKind.SynTimeout, null, StrategyKind.Direct, null));
+                    EngineEventKind.SynTimeout, null, StrategyKind.Direct, null,
+                    signal.Key.Describe()));
                 break;
         }
     }

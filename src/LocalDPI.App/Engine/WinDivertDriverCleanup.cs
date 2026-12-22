@@ -42,23 +42,11 @@ public static class WinDivertDriverCleanup
     private const int ScManagerConnect = 0x0001;
     private const int ServiceQueryStatus = 0x0004;
     private const int ServiceStop = 0x0020;
-    private const int ServiceControlStop = 0x0001;
-    private const int ScStatusProcessInfo = 0;
-    private const int ServiceStopped = 1;
-    private const int ErrorServiceNotRunning = 1062;
-    private const int ErrorServiceDoesNotExist = 1060;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ServiceStatusProcess
-    {
-        public uint ServiceType;
-        public uint CurrentState;
-        public uint ControlsAccepted;
-        public uint Win32ExitCode;
-        public uint ServiceSpecificExitCode;
-        public uint CheckPoint;
-        public uint WaitHint;
-    }
+    private const int ServiceControlStop = ServiceStatusInterop.ServiceControlStop;
+    private const int ScStatusProcessInfo = ServiceStatusInterop.ScStatusProcessInfo;
+    private const int ServiceStopped = ServiceStatusInterop.ServiceStopped;
+    private const int ErrorServiceNotRunning = ServiceStatusInterop.ErrorServiceNotRunning;
+    private const int ErrorServiceDoesNotExist = ServiceStatusInterop.ErrorServiceDoesNotExist;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct ServiceStatus
