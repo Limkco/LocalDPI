@@ -152,7 +152,17 @@ public sealed class DivertService : IDisposable
         // 等待接收线程自行退出（句柄已关闭，Recv 会返回错误）
         var thread = _recvThread;
         _recvThread = null;
-        thread?.Join(2000);
+        if (thread != null)
+        {
+            if (thread.Join(2000))
+            {
+                Log.Info("接收线程已退出");
+            }
+            else
+            {
+                Log.Error("接收线程 2 秒内未退出（句柄已关闭，进程退出时将强制结束）");
+            }
+        }
     }
 
     /// <summary>运行时开/关 QUIC 阻断。</summary>
@@ -183,9 +193,7 @@ public sealed class DivertService : IDisposable
             }
             else if (!enable && _quicHandle != IntPtr.Zero)
             {
-                WinDivertNative.WinDivertShutdown(_quicHandle, WinDivertNative.ShutdownBoth);
-                WinDivertNative.WinDivertClose(_quicHandle);
-                _quicHandle = IntPtr.Zero;
+                CloseOne(ref _quicHandle, "QUIC");
                 QuicBlockEnabled = false;
                 Log.Info("QUIC 阻断已关闭");
             }
@@ -234,18 +242,35 @@ public sealed class DivertService : IDisposable
 
     private void CloseHandles()
     {
-        if (_quicHandle != IntPtr.Zero)
+        CloseOne(ref _quicHandle, "QUIC");
+        CloseOne(ref _tcpHandle, "TCP");
+    }
+
+    /// <summary>关闭单个句柄并记录结果（退出清理要求句柄确实被关闭）。</summary>
+    private static void CloseOne(ref IntPtr handle, string name)
+    {
+        IntPtr h = handle;
+        if (h == IntPtr.Zero)
         {
-            WinDivertNative.WinDivertShutdown(_quicHandle, WinDivertNative.ShutdownBoth);
-            WinDivertNative.WinDivertClose(_quicHandle);
-            _quicHandle = IntPtr.Zero;
+            return;
         }
 
-        if (_tcpHandle != IntPtr.Zero)
+        handle = IntPtr.Zero;
+        try
         {
-            WinDivertNative.WinDivertShutdown(_tcpHandle, WinDivertNative.ShutdownBoth);
-            WinDivertNative.WinDivertClose(_tcpHandle);
-            _tcpHandle = IntPtr.Zero;
+            WinDivertNative.WinDivertShutdown(h, WinDivertNative.ShutdownBoth);
+            if (WinDivertNative.WinDivertClose(h))
+            {
+                Log.Info($"{name} WinDivert 句柄已关闭");
+            }
+            else
+            {
+                Log.Error($"关闭 {name} WinDivert 句柄失败：错误码 {Marshal.GetLastWin32Error()}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"关闭 {name} WinDivert 句柄异常：{ex.Message}");
         }
     }
 
@@ -289,6 +314,8 @@ public sealed class DivertService : IDisposable
                 }
             }
         }
+
+        Log.Info("接收循环已结束");
     }
 
     private void ProcessPacket(byte[] buffer, int length, WinDivertNative.WinDivertAddress address)
