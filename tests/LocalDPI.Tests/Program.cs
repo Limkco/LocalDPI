@@ -114,6 +114,12 @@ Add("学习/损坏文件容忍", LearningTests.Corrupt_File_Tolerated);
 Add("学习/快照排序", LearningTests.Snapshot_Sorted);
 Add("学习/未知策略名", LearningTests.Unknown_Strategy_Name_Defaults_Direct);
 
+// —— 驱动清理决策 ——
+Add("驱动清理/服务名仅精确匹配", DriverCleanupTests.ServiceName_Only_Exact_WinDivert);
+Add("驱动清理/他人占用优先", DriverCleanupTests.Decide_Others_Detected_Wins);
+Add("驱动清理/无占用状态矩阵", DriverCleanupTests.Decide_No_Users_Matrix);
+Add("驱动清理/决策只依赖入参", DriverCleanupTests.Decide_Requires_Explicit_Values);
+
 // —— 运行 ——
 int passed = 0;
 var failed = new List<(string Name, string Error)>();

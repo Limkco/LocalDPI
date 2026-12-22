@@ -113,16 +113,79 @@ public sealed class MainForm : Form
         _uiTimer.Tick += (_, _) => UpdateStatus();
         _uiTimer.Start();
 
-        FormClosing += (_, _) =>
+        FormClosing += (_, e) =>
         {
             _uiTimer.Stop();
+
+            // 退出流程：先停止捕获、关闭全部句柄，再做驱动服务清理，全部完成才真正退出
+            _statusLabel.Text = "正在停止捕获并清理驱动…";
+            try
+            {
+                Cursor = Cursors.WaitCursor;
+                Refresh();
+            }
+            catch
+            {
+                // 界面已不可用时忽略
+            }
+
+            string? stopError = null;
             try
             {
                 _service.Stop();
             }
+            catch (Exception ex)
+            {
+                stopError = ex.Message;
+                Log.Error("退出停止捕获失败: " + ex.Message);
+            }
+
+            WinDivertDriverCleanup.Result cleanup;
+            try
+            {
+                cleanup = WinDivertDriverCleanup.RunOnExit();
+            }
+            catch (Exception ex)
+            {
+                cleanup = new WinDivertDriverCleanup.Result(false, false, ex.Message);
+                Log.Error("退出驱动清理异常: " + ex.Message);
+            }
+
+            try
+            {
+                Cursor = Cursors.Default;
+            }
             catch
             {
-                // 关闭阶段忽略
+                // ignore
+            }
+
+            // 清理失败：用户主动关闭时明确提示原因（系统关机等场景仅记日志，避免阻塞关机）
+            if ((stopError != null || !cleanup.Succeeded) &&
+                e.CloseReason == CloseReason.UserClosing)
+            {
+                var text = new System.Text.StringBuilder("退出清理未完全成功：\n");
+                if (stopError != null)
+                {
+                    text.AppendLine("· 停止捕获失败：" + stopError);
+                }
+
+                if (!cleanup.Succeeded)
+                {
+                    text.AppendLine("· " + cleanup.Message);
+                }
+
+                text.AppendLine();
+                text.Append(
+                    "WinDivert64.sys 可能仍被占用。可重新打开本程序重试退出清理，\n" +
+                    "或以管理员身份运行：sc stop WinDivert");
+                MessageBox.Show(
+                    this, text.ToString(), "LocalDPI",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else if (cleanup.OthersDetected)
+            {
+                Log.Info("退出：其他程序仍在使用 WinDivert，已按策略仅关闭自身句柄");
             }
         };
     }
