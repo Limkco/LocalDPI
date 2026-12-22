@@ -55,7 +55,7 @@ internal static class DnsResponsePacketTests
 
     public static void Rejects_Non_Udp_And_Malformed()
     {
-        var tcp = Pkt.Outbound(80, 80, seq: 1, payload: new byte[] { 1, 2, 3 });
+        var tcp = Pkt.Outbound(new byte[] { 1, 2, 3 });
         T.False(DnsResponsePacket.TryBuild(tcp, tcp.Length, new byte[12], out _), "TCP 包拒绝");
         T.False(DnsResponsePacket.TryBuild(Array.Empty<byte>(), 0, new byte[12], out _), "空包拒绝");
         T.False(DnsResponsePacket.TryBuild(new byte[10], 10, new byte[12], out _), "畸形包拒绝");

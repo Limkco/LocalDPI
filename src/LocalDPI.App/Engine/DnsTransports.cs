@@ -89,7 +89,7 @@ public sealed class UdpDnsTransport : IDnsTransport
 
         using var client = new UdpClient(_address.AddressFamily);
         client.Connect(_address, _port);
-        await client.SendAsync(query, query.Length, cts.Token);
+        await client.SendAsync(query.AsMemory(), cts.Token);
         UdpReceiveResult result = await client.ReceiveAsync(cts.Token);
         if (result.Buffer.Length < DnsMessage.MinHeaderLength)
         {
