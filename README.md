@@ -94,12 +94,19 @@ dotnet run --project tests/LocalDPI.Tests -c Release   # 运行全部单元测�
 - 本地打包（Windows）：`./scripts/fetch-windivert.ps1` 下载并校验 WinDivert，
   再 `dotnet publish src/LocalDPI.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true`，
   把 `WinDivert.dll`、`WinDivert64.sys` 放到 exe 同目录。
+- 瘦身：publish 默认启用 `PublishTrimmed`（裁剪未使用托管代码）与单文件内置压缩、
+  关闭 ReadyToRun，保持**自包含**单文件——win-x64 ZIP 约 23 MB（未裁剪约 65 MB，exe 约 24 MB）。
+  裁剪警告在打包流水线中逐条捕获审计。
+- 应用图标：多尺寸 `.ico`（16/32/48/256，原创设计），源文件
+  `src/LocalDPI.App/Assets/appicon.ico`（由 `scripts/gen_icon.py` 生成）经 `ApplicationIcon`
+  嵌入 exe，打包时校验 PE 图标资源；窗口与任务栏显示同一图标。
 
 ### CI
 
 - **CI**（push / PR）：Ubuntu + Windows 双平台 `dotnet build` + 运行全部单元测试。
 - **Build Windows ZIP**（手动触发，`workflow_dispatch`）：Windows 上发布 win-x64 单文件，
-  下载固定版本 WinDivert 并**校验 SHA256**，组装 ZIP 产物（附带 WinDivert 许可证）。
+  下载固定版本 WinDivert 并**校验 SHA256**，组装 ZIP 产物（附带 WinDivert 许可证）；
+  上报 exe/发布目录/ZIP 体积，校验 ZIP 必需文件清单与 exe 内嵌图标资源。
 
 WinDivert 二进制**不入库**；版本、哈希与许可证声明见
 [`third_party/windivert/NOTICE.md`](third_party/windivert/NOTICE.md)
