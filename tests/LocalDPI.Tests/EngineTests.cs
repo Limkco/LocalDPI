@@ -133,7 +133,7 @@ internal static class EngineTests
         long now = 3_000_000;
 
         var expected = StrategyKind.Direct;
-        var ladderLen = StrategyLadder.Ladder.Length;
+        var ladderLen = StrategyLadder.Default.Length;
         for (int i = 0; i < ladderLen; i++)
         {
             engine.OnOutbound(Syn(), Syn().Length, now);
