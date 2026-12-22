@@ -1,9 +1,15 @@
 namespace LocalDPI.App;
 
-/// <summary>应用配置（当前仅 QUIC 阻断开关）。</summary>
+/// <summary>应用配置（QUIC 阻断开关 + DNS 模块）。</summary>
 public sealed class AppConfig
 {
     public bool BlockQuic { get; set; } = true;
+
+    /// <summary>DNS 模块启用（拦截 53 并用自定义上游解析；关闭则完全放行）。</summary>
+    public bool DnsEnabled { get; set; } = true;
+
+    /// <summary>DNS 上游：DoH URL（https://…/dns-query）或 UDP IP（可带端口）。</summary>
+    public string DnsUpstream { get; set; } = LocalDPI.Core.Dns.DnsUpstream.DefaultDoh;
 
     public static AppConfig Load()
     {
