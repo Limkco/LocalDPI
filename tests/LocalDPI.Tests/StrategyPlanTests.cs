@@ -196,11 +196,47 @@ internal static class StrategyPlanTests
     public static void Ladder_Covers_All_Strategies()
     {
         T.Eq(StrategyKind.Direct, StrategyLadder.Default[0], "阶梯首位为 Direct");
-        T.Eq(8, StrategyLadder.Default.Length, "共 8 档");
+        T.Eq(11, StrategyLadder.Default.Length, "共 11 档（8 旧 + 3 延迟）");
         T.Eq(StrategyKind.SplitEarly, StrategyLadder.Next(StrategyKind.Direct), "Direct→SplitEarly");
+        T.Eq(StrategyKind.SplitDelay50, StrategyLadder.Next(StrategyKind.SplitAfterSni), "AfterSni→Delay50");
+        T.Eq(StrategyKind.SplitDelay200, StrategyLadder.Next(StrategyKind.SplitDelay50), "Delay50→Delay200");
+        T.Eq(StrategyKind.SplitDelay500, StrategyLadder.Next(StrategyKind.SplitDelay200), "Delay200→Delay500");
+        T.Eq(StrategyKind.OutOfOrder, StrategyLadder.Next(StrategyKind.SplitDelay500), "Delay500→OutOfOrder");
         T.Eq(StrategyKind.FakeLowTtl, StrategyLadder.Next(StrategyKind.FakeBadChecksum), "FakeBad→FakeLowTtl");
         T.Eq(StrategyKind.Direct, StrategyLadder.Next(StrategyKind.FakeLowTtl), "末尾回绕到 Direct");
         T.Eq(StrategyKind.SplitEarly, StrategyLadder.FromName("splitearly"), "名字解析大小写不敏感");
+        T.Eq(StrategyKind.SplitDelay500, StrategyLadder.FromName("splitdelay500"), "新档位名解析");
         T.Eq(StrategyKind.Direct, StrategyLadder.FromName("no-such"), "未知名字回退 Direct");
+    }
+
+    public static void SplitDelay_Sets_Delay_And_Sni_Midpoint()
+    {
+        var (start, end) = SniRange();
+        var cases = new (StrategyKind Kind, int Delay)[]
+        {
+            (StrategyKind.SplitDelay50, 50),
+            (StrategyKind.SplitDelay200, 200),
+            (StrategyKind.SplitDelay500, 500),
+        };
+
+        foreach (var (kind, delay) in cases)
+        {
+            var plan = PlanBuilder.Build(Payload, kind, start, end, 0);
+            T.False(plan.PassOriginal, $"{kind} 不放行原包");
+            T.Eq(delay, plan.DelayMs, $"{kind} 延迟值");
+            T.Eq(2, plan.Replace.Count, $"{kind} 两段");
+
+            int mid = start + ((end - start) / 2);
+            T.Eq(mid, plan.Replace[1].PayloadRelOffset, $"{kind} 第二段起点为 SNI 中点");
+            T.True(plan.Replace[1].PayloadLength > 0, $"{kind} 第二段非空");
+
+            var restored = Reconstruct(plan);
+            T.BytesEq(Payload, restored, $"{kind} 段拼接可还原");
+        }
+
+        // 无 SNI 范围时回退中点切分，仍带延迟
+        var fallback = PlanBuilder.Build(Payload, StrategyKind.SplitDelay50, -1, -1, 0);
+        T.Eq(50, fallback.DelayMs, "回退路径仍延迟");
+        T.Eq(2, fallback.Replace.Count, "回退路径两段");
     }
 }

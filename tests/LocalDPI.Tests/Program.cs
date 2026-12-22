@@ -68,6 +68,7 @@ Add("策略/SNI 改写仅限范围", StrategyPlanTests.SniCaseRandomize_Rewrites
 Add("策略/SNI 改写确定性", StrategyPlanTests.SniCaseRandomize_Deterministic_By_Seed);
 Add("策略/过短载荷回退", StrategyPlanTests.Short_Payload_Falls_Back_To_Pass);
 Add("策略/阶梯完整性", StrategyPlanTests.Ladder_Covers_All_Strategies);
+Add("策略/延迟分片计划", StrategyPlanTests.SplitDelay_Sets_Delay_And_Sni_Midpoint);
 
 // —— 包变换 ——
 Add("变换/分段重算校验和", PacketTransformTests.Split_Segment_Recomputes_Checksums);
@@ -113,6 +114,13 @@ Add("学习/清除", LearningTests.Clear);
 Add("学习/损坏文件容忍", LearningTests.Corrupt_File_Tolerated);
 Add("学习/快照排序", LearningTests.Snapshot_Sorted);
 Add("学习/未知策略名", LearningTests.Unknown_Strategy_Name_Defaults_Direct);
+Add("学习/新档位往返与旧记录兼容", LearningTests.New_Strategy_Names_Roundtrip);
+
+// —— 延迟调度器 ——
+Add("调度器/未到期不出", DelaySchedulerTests.Not_Due_Before_Time);
+Add("调度器/按流丢弃", DelaySchedulerTests.DropForFlow_Only_Target);
+Add("调度器/超龄丢弃", DelaySchedulerTests.MaxAge_Discards_Stale);
+Add("调度器/顺序与清空", DelaySchedulerTests.Ordering_And_Clear);
 
 // —— 引擎诊断与信号窗口 ——
 Add("引擎/晚到 RST 不判阻断", EngineTests.Late_Rst_After_Hello_Not_Blocked);

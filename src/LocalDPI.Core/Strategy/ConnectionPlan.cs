@@ -43,14 +43,21 @@ public sealed class ConnectionPlan
         Array.Empty<PlannedSegment>(),
         Array.Empty<PlannedSegment>());
 
-    private ConnectionPlan(bool passOriginal, PlannedSegment[] prepend, PlannedSegment[] replace)
+    private ConnectionPlan(bool passOriginal, PlannedSegment[] prepend, PlannedSegment[] replace, int delayMs = 0)
     {
         PassOriginal = passOriginal;
         Prepend = prepend;
         Replace = replace;
+        DelayMs = delayMs;
     }
 
     public bool PassOriginal { get; }
+
+    /// <summary>
+    /// 延迟分片（毫秒）：&gt;0 时 Replace 的第一段立即发送，
+    /// 其余段暂扣 DelayMs 后由延迟线程补发（0 = 全部立即发送）。
+    /// </summary>
+    public int DelayMs { get; }
 
     /// <summary>在原包（或 Replace 段）之前额外发送的段，用于 fake 包。</summary>
     public IReadOnlyList<PlannedSegment> Prepend { get; }
@@ -60,6 +67,10 @@ public sealed class ConnectionPlan
 
     public static ConnectionPlan Create(bool passOriginal, PlannedSegment[] prepend, PlannedSegment[] replace) =>
         new(passOriginal, prepend, replace);
+
+    public static ConnectionPlan Create(
+        bool passOriginal, PlannedSegment[] prepend, PlannedSegment[] replace, int delayMs) =>
+        new(passOriginal, prepend, replace, delayMs);
 
     public bool IsPassThrough => PassOriginal && Prepend.Count == 0 && Replace.Count == 0;
 }
