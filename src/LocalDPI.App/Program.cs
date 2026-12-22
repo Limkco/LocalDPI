@@ -179,7 +179,9 @@ internal static class Program
         store.Load();
         var config = AppConfig.Load();
 
-        Log.Info($"启动程序：学习记录 {store.Count} 条，quicBlock={config.BlockQuic}");
+        Log.Info(
+            $"启动程序：学习记录 {store.Count} 条，quicBlock={config.BlockQuic}，" +
+            $"dns={(config.DnsEnabled ? "on" : "off")}:{config.DnsUpstream}");
 
         Log.Info("启动：创建主窗体");
         var mainForm = new MainForm(store, config);

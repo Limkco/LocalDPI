@@ -21,6 +21,10 @@ public sealed class MainForm : Form
     private readonly GroupBox _advancedGroup = new();
     private readonly CheckBox _quicCheckBox = new();
     private readonly Label _quicNoteLabel = new();
+    private readonly CheckBox _dnsCheckBox = new();
+    private readonly ComboBox _dnsPresetCombo = new();
+    private readonly TextBox _dnsUpstreamText = new();
+    private readonly Label _dnsNoteLabel = new();
     private readonly Button _recordsButton = new();
     private readonly Button _clearButton = new();
 
@@ -38,7 +42,7 @@ public sealed class MainForm : Form
             Icon = appIcon;
         }
 
-        ClientSize = new Size(470, 320);
+        ClientSize = new Size(470, 462);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -67,7 +71,7 @@ public sealed class MainForm : Form
 
         _advancedGroup.Text = "高级";
         _advancedGroup.Location = new Point(14, 134);
-        _advancedGroup.Size = new Size(442, 172);
+        _advancedGroup.Size = new Size(442, 314);
 
         _quicCheckBox.Text = "阻断 QUIC（UDP 443，强制浏览器回退 TCP）";
         _quicCheckBox.Checked = _config.BlockQuic;
@@ -99,9 +103,54 @@ public sealed class MainForm : Form
             AutoSize = true,
         };
 
+        // DNS 模块：启用开关 + 预置下拉 + 自定义上游输入
+        _dnsCheckBox.Text = "DNS 解析增强（拦截 53，自定义上游，抗污染）";
+        _dnsCheckBox.Checked = _config.DnsEnabled;
+        _dnsCheckBox.Location = new Point(16, 160);
+        _dnsCheckBox.AutoSize = true;
+        _dnsCheckBox.CheckedChanged += OnDnsEnabledChanged;
+
+        _dnsPresetCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+        _dnsPresetCombo.Location = new Point(16, 186);
+        _dnsPresetCombo.Size = new Size(410, 26);
+        foreach (var (name, _) in LocalDPI.Core.Dns.DnsUpstream.Presets)
+        {
+            _dnsPresetCombo.Items.Add(name);
+        }
+
+        _dnsPresetCombo.Items.Add("自定义");
+        _dnsPresetCombo.SelectedIndexChanged += OnDnsPresetChanged;
+
+        _dnsUpstreamText.Location = new Point(16, 216);
+        _dnsUpstreamText.Size = new Size(410, 26);
+        _dnsUpstreamText.Text = _config.DnsUpstream;
+        _dnsUpstreamText.Leave += OnDnsUpstreamLeave;
+
+        _dnsNoteLabel.Text =
+            "DoH（https://…）优先抗污染；上游失败时放行原查询保底。\n" +
+            "不修改系统 DNS，关闭即完全恢复；仅处理 A/AAAA，其他类型透传。";
+        _dnsNoteLabel.ForeColor = System.Drawing.Color.Gray;
+        _dnsNoteLabel.Location = new Point(18, 246);
+        _dnsNoteLabel.Size = new Size(412, 46);
+
+        // 预置与当前配置对齐
+        int presetIndex = -1;
+        for (int i = 0; i < LocalDPI.Core.Dns.DnsUpstream.Presets.Length; i++)
+        {
+            if (string.Equals(LocalDPI.Core.Dns.DnsUpstream.Presets[i].Value, _config.DnsUpstream,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                presetIndex = i;
+                break;
+            }
+        }
+
+        _dnsPresetCombo.SelectedIndex = presetIndex >= 0 ? presetIndex : _dnsPresetCombo.Items.Count - 1;
+
         _advancedGroup.Controls.AddRange(new Control[]
         {
             _quicCheckBox, _quicNoteLabel, _recordsButton, _clearButton, storeLabel,
+            _dnsCheckBox, _dnsPresetCombo, _dnsUpstreamText, _dnsNoteLabel,
         });
 
         Controls.AddRange(new Control[]
@@ -240,6 +289,80 @@ public sealed class MainForm : Form
         }
     }
 
+    private void OnDnsEnabledChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            _service.SetDnsEnabled(_dnsCheckBox.Checked);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("切换 DNS 模块失败: " + ex.Message);
+        }
+    }
+
+    private void OnDnsPresetChanged(object? sender, EventArgs e)
+    {
+        int index = _dnsPresetCombo.SelectedIndex;
+        if (index < 0 || index >= LocalDPI.Core.Dns.DnsUpstream.Presets.Length)
+        {
+            return; // “自定义”不覆盖手输内容
+        }
+
+        string value = LocalDPI.Core.Dns.DnsUpstream.Presets[index].Value;
+        _dnsUpstreamText.Text = value;
+        ApplyDnsUpstream(value);
+    }
+
+    private void OnDnsUpstreamLeave(object? sender, EventArgs e)
+    {
+        string value = _dnsUpstreamText.Text.Trim();
+        if (string.IsNullOrEmpty(value) || value == _config.DnsUpstream)
+        {
+            return;
+        }
+
+        if (!ApplyDnsUpstream(value))
+        {
+            MessageBox.Show(
+                this,
+                "上游地址无效：\n需为 https://…/dns-query（DoH）或 IP（如 8.8.8.8，可带端口）。",
+                "LocalDPI",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            _dnsUpstreamText.Text = _config.DnsUpstream;
+        }
+
+        // 与预置重新对齐
+        int presetIndex = -1;
+        for (int i = 0; i < LocalDPI.Core.Dns.DnsUpstream.Presets.Length; i++)
+        {
+            if (string.Equals(LocalDPI.Core.Dns.DnsUpstream.Presets[i].Value, _config.DnsUpstream,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                presetIndex = i;
+                break;
+            }
+        }
+
+        _dnsPresetCombo.SelectedIndexChanged -= OnDnsPresetChanged;
+        _dnsPresetCombo.SelectedIndex = presetIndex >= 0 ? presetIndex : _dnsPresetCombo.Items.Count - 1;
+        _dnsPresetCombo.SelectedIndexChanged += OnDnsPresetChanged;
+    }
+
+    private bool ApplyDnsUpstream(string value)
+    {
+        try
+        {
+            return _service.SetDnsUpstream(value);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("设置 DNS 上游失败: " + ex.Message);
+            return false;
+        }
+    }
+
     private void OnRecordsClick(object? sender, EventArgs e)
     {
         using var form = new LearningForm(_store);
@@ -267,9 +390,10 @@ public sealed class MainForm : Form
         {
             var s = _service.GetStats();
             string quic = _service.QuicBlockEnabled ? "QUIC已阻断" : "QUIC放行";
+            string dns = _service.DnsEnabled ? "DNS增强" : "DNS关闭";
             _statusLabel.Text =
                 $"状态：运行中 · 包 {s.Packets}（入 {s.Inbound} · 出 {s.Outbound}）\n" +
-                $"成功 {s.Succeeded} · 失败 {s.Failed} · 切换 {s.Switches} · SYN超时 {s.SynTimeouts} · {quic}";
+                $"成功 {s.Succeeded} · 失败 {s.Failed} · 切换 {s.Switches} · SYN超时 {s.SynTimeouts} · {quic} · {dns}";
             _toggleButton.Text = "停止";
 
             // 网络级失败提示：SYN 超时不是策略可控的问题，如实呈现避免误解

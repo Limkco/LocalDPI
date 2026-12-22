@@ -1,9 +1,15 @@
 using System.Diagnostics;
 using LocalDPI.Tests;
 
-var tests = new List<(string Name, Action Run)>();
+var tests = new List<(string Name, Func<Task> Run)>();
 
-void Add(string name, Action run) => tests.Add((name, run));
+void Add(string name, Action run) => tests.Add((name, () =>
+{
+    run();
+    return Task.CompletedTask;
+}));
+
+void AddAsync(string name, Func<Task> run) => tests.Add((name, run));
 
 // —— 包解析 ——
 Add("解析/IPv4 基本", PacketParseTests.Ipv4_Basic);
@@ -133,6 +139,32 @@ Add("驱动清理/无占用状态矩阵", DriverCleanupTests.Decide_No_Users_Mat
 Add("驱动清理/决策只依赖入参", DriverCleanupTests.Decide_Requires_Explicit_Values);
 Add("驱动清理/服务状态结构体36字节", DriverCleanupTests.ServiceStatusProcess_Size_Is_36);
 
+// —— DNS 模块 ——
+Add("DNS/解析查询", DnsMessageTests.Parse_Query_Ok);
+Add("DNS/拒绝响应与畸形", DnsMessageTests.Parse_Rejects_Response_And_Malformed);
+Add("DNS/构造响应往返", DnsMessageTests.BuildResponse_Roundtrip);
+Add("DNS/提取 A 与 AAAA", DnsMessageTests.ParseAnswers_Extracts_A_And_Aaaa);
+Add("DNS/事务 ID 回写", DnsMessageTests.WithId_Rewrites_Transaction_Id);
+Add("DNS/常见类型过滤", DnsMessageTests.IsCommonType_Filters);
+Add("DNS/缓存命中与过期", DnsCacheTests.Set_Get_Hit_And_Expire);
+Add("DNS/缓存 TTL 封顶", DnsCacheTests.Ttl_Cap_And_Min_Recording);
+Add("DNS/缓存类型隔离", DnsCacheTests.Types_And_Names_Isolated);
+Add("DNS/缓存容量与清空", DnsCacheTests.MaxEntries_Evicts_And_Clear);
+Add("DNS/上游 DoH 校验", DnsUpstreamTests.Doh_Valid_And_Normalized);
+Add("DNS/上游拒绝明文", DnsUpstreamTests.Http_Rejected);
+Add("DNS/上游 UDP 与端口", DnsUpstreamTests.Udp_Ip_And_Port);
+Add("DNS/上游非法输入", DnsUpstreamTests.Invalid_Rejected);
+Add("DNS/预置全部有效", DnsUpstreamTests.Presets_All_Valid);
+AddAsync("DNS/成功与缓存", DnsResolverTests.Success_Returns_And_Caches);
+AddAsync("DNS/超时回退放行", DnsResolverTests.Timeout_Falls_Back_To_Original);
+AddAsync("DNS/上游错误回退", DnsResolverTests.Transport_Error_Falls_Back);
+AddAsync("DNS/其他类型透传", DnsResolverTests.Other_Types_Passthrough_Without_Upstream);
+AddAsync("DNS/畸形查询回退", DnsResolverTests.Malformed_Query_Falls_Back);
+AddAsync("DNS/空答案不缓存", DnsResolverTests.Empty_Answer_Falls_Back_And_Not_Cached);
+Add("DNS/回注包 v4 互换", DnsResponsePacketTests.Build_V4_Swaps_Endpoints_And_Replaces_Payload);
+Add("DNS/回注包 v6 互换", DnsResponsePacketTests.Build_V6_Swaps_Endpoints);
+Add("DNS/回注包拒绝非 UDP", DnsResponsePacketTests.Rejects_Non_Udp_And_Malformed);
+
 // —— 运行 ——
 int passed = 0;
 var failed = new List<(string Name, string Error)>();
@@ -142,7 +174,7 @@ foreach (var (name, run) in tests)
 {
     try
     {
-        run();
+        run().GetAwaiter().GetResult();
         passed++;
         Console.WriteLine($"[PASS] {name}");
     }

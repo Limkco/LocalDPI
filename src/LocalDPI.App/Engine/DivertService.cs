@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using LocalDPI.App.Native;
+using LocalDPI.Core.Dns;
 using LocalDPI.Core.Engine;
 using LocalDPI.Core.Learning;
 using LocalDPI.Core.Net;
@@ -24,6 +25,9 @@ public sealed class DivertService : IDisposable
     /// <summary>本机发出的 QUIC（UDP 443）流量。</summary>
     public const string QuicFilter = "outbound and udp.DstPort == 443";
 
+    /// <summary>本机发出的 DNS（UDP 53）查询。</summary>
+    public const string DnsFilter = "outbound and udp.DstPort == 53";
+
     private const int HandshakeBufferTimeoutMs = 5000;
     private const int MaxHandshakeBuffer = 16384;
 
@@ -34,6 +38,10 @@ public sealed class DivertService : IDisposable
     private PolicyEngine? _engine;
     private IntPtr _tcpHandle;
     private IntPtr _quicHandle;
+    private IntPtr _dnsHandle;
+    private DnsResolver? _dnsResolver;
+    private CancellationTokenSource _dnsCts = new();
+    private long _dnsQueries;
     private Thread? _recvThread;
     private System.Threading.Timer? _sweepTimer;
     private volatile bool _running;
@@ -133,6 +141,12 @@ public sealed class DivertService : IDisposable
                     QuicBlockEnabled = _quicHandle != IntPtr.Zero;
                 }
 
+                // DNS 模块独立失败域：句柄/上游失败只降级 DNS，不影响 TCP 策略与 QUIC
+                if (_config.DnsEnabled)
+                {
+                    StartDnsModule();
+                }
+
                 _running = true;
                 _recvThread = new Thread(RecvLoop)
                 {
@@ -194,6 +208,8 @@ public sealed class DivertService : IDisposable
                 Log.Info($"停止：丢弃 {dropped} 个未发送的延迟分片段");
             }
 
+            _dnsCts.Cancel();
+
             CloseHandles();
 
             _sweepTimer?.Dispose();
@@ -202,6 +218,9 @@ public sealed class DivertService : IDisposable
             _handshakeBuffers.Clear();
             _engine = null;
             QuicBlockEnabled = false;
+            _dnsResolver = null;
+            DnsEnabled = false;
+            DnsUpstreamActive = null;
             _store.Save();
             Log.Info("停止：全部 WinDivert 句柄已关闭");
         }
@@ -220,6 +239,106 @@ public sealed class DivertService : IDisposable
                 Log.Error("接收线程 2 秒内未退出（句柄已关闭，进程退出时将强制结束）");
             }
         }
+    }
+
+    /// <summary>DNS 模块是否正在拦截 53。</summary>
+    public bool DnsEnabled { get; private set; }
+
+    /// <summary>当前生效的 DNS 上游描述（日志/状态栏）。</summary>
+    public string? DnsUpstreamActive { get; private set; }
+
+    /// <summary>启动 DNS 模块（失败仅降级，不抛出）。</summary>
+    private void StartDnsModule()
+    {
+        try
+        {
+            if (!DnsUpstream.TryNormalize(_config.DnsUpstream, out var normalized, out var isDoh))
+            {
+                Log.Error($"DNS 上游配置无效，改用默认: {_config.DnsUpstream}");
+                normalized = DnsUpstream.DefaultDoh;
+                isDoh = true;
+            }
+
+            var transport = DnsTransportFactory.Create(normalized, isDoh);
+            _dnsCts = new CancellationTokenSource();
+            _dnsResolver = new DnsResolver(transport, new DnsCache());
+            _dnsHandle = OpenHandle(DnsFilter, 0);
+            DnsEnabled = true;
+            DnsUpstreamActive = transport.Description;
+            Log.Info($"DNS 模块已启用：上游 {transport.Description}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("DNS 模块启动失败（主功能不受影响）: " + ex.Message);
+            CloseOne(ref _dnsHandle, "DNS");
+            _dnsResolver = null;
+            DnsEnabled = false;
+            DnsUpstreamActive = null;
+        }
+    }
+
+    /// <summary>关闭 DNS 模块：句柄关闭后 53 端口完全放行（恢复原状）。</summary>
+    private void StopDnsModule()
+    {
+        _dnsCts.Cancel();
+        CloseOne(ref _dnsHandle, "DNS");
+        _dnsResolver = null;
+        DnsEnabled = false;
+        DnsUpstreamActive = null;
+        Log.Info("DNS 模块已关闭（53 端口完全放行）");
+    }
+
+    /// <summary>运行时开/关 DNS 模块（关闭时不拦截 53）。</summary>
+    public void SetDnsEnabled(bool enable)
+    {
+        lock (_engineLock)
+        {
+            _config.DnsEnabled = enable;
+            _config.Save();
+
+            if (!_running)
+            {
+                return;
+            }
+
+            if (enable && _dnsHandle == IntPtr.Zero)
+            {
+                StartDnsModule();
+            }
+            else if (!enable && _dnsHandle != IntPtr.Zero)
+            {
+                StopDnsModule();
+            }
+        }
+    }
+
+    /// <summary>切换上游（DoH URL 或 UDP IP）。校验失败返回 false 且不保存。</summary>
+    public bool SetDnsUpstream(string input)
+    {
+        if (!DnsUpstream.TryNormalize(input, out var normalized, out var isDoh))
+        {
+            Log.Error($"DNS 上游地址无效（需 https://… 或 IP）: {input}");
+            return false;
+        }
+
+        lock (_engineLock)
+        {
+            _config.DnsUpstream = normalized;
+            _config.Save();
+
+            if (_running && _dnsHandle != IntPtr.Zero && _dnsResolver != null)
+            {
+                // 热切换：旧解析任务随旧 token 取消（放行原查询），句柄不动
+                _dnsCts.Cancel();
+                var transport = DnsTransportFactory.Create(normalized, isDoh);
+                _dnsCts = new CancellationTokenSource();
+                _dnsResolver = new DnsResolver(transport, new DnsCache());
+                DnsUpstreamActive = transport.Description;
+                Log.Info($"DNS 上游已切换：{transport.Description}");
+            }
+        }
+
+        return true;
     }
 
     /// <summary>运行时开/关 QUIC 阻断。</summary>
@@ -306,6 +425,7 @@ public sealed class DivertService : IDisposable
 
     private void CloseHandles()
     {
+        CloseOne(ref _dnsHandle, "DNS");
         CloseOne(ref _quicHandle, "QUIC");
         CloseOne(ref _tcpHandle, "TCP");
     }
@@ -386,7 +506,21 @@ public sealed class DivertService : IDisposable
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        if (!PacketParser.TryParse(buffer.AsSpan(0, length), out var info) || !info.IsTcp)
+        if (!PacketParser.TryParse(buffer.AsSpan(0, length), out var info))
+        {
+            Send(buffer, length, ref address);
+            return;
+        }
+
+        // 出站 DNS 查询：交给 DNS 模块（扣下并异步回注干净响应；失败放行原查询）
+        if (info.IsUdp && address.Outbound && info.DstPort == 53 &&
+            _dnsHandle != IntPtr.Zero && _dnsResolver != null && _running)
+        {
+            HandleDnsQuery(buffer, length, info, address);
+            return;
+        }
+
+        if (!info.IsTcp)
         {
             Send(buffer, length, ref address);
             return;
@@ -799,9 +933,17 @@ public sealed class DivertService : IDisposable
             seg.Replacement);
     }
 
-    private void Send(byte[] packet, int length, ref WinDivertNative.WinDivertAddress address)
+    private void Send(byte[] packet, int length, ref WinDivertNative.WinDivertAddress address) =>
+        SendTo(_tcpHandle, packet, length, ref address);
+
+    private void SendTo(IntPtr handle, byte[] packet, int length, ref WinDivertNative.WinDivertAddress address)
     {
-        if (!WinDivertNative.WinDivertSend(_tcpHandle, packet, (uint)length, out _, ref address))
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (!WinDivertNative.WinDivertSend(handle, packet, (uint)length, out _, ref address))
         {
             int error = Marshal.GetLastWin32Error();
             if (_running && error != 6 && error != 232)
@@ -809,6 +951,100 @@ public sealed class DivertService : IDisposable
                 Log.Error($"WinDivertSend 失败: {error}");
             }
         }
+    }
+
+    /// <summary>
+    /// 处理出站 DNS 查询：不阻塞收包线程——后台解析，成功则回注入站响应，
+    /// 失败/超时则放行原查询（保底可用性，见 README「失败回退」）。
+    /// </summary>
+    private void HandleDnsQuery(
+        byte[] buffer,
+        int length,
+        in ParsedPacket info,
+        WinDivertNative.WinDivertAddress address)
+    {
+        int payloadLength = info.UdpLength - 8;
+        if (payloadLength < DnsMessage.MinHeaderLength ||
+            info.UdpPayloadOffset + payloadLength > length)
+        {
+            Send(buffer, length, ref address);
+            return;
+        }
+
+        var payload = new byte[payloadLength];
+        Array.Copy(buffer, info.UdpPayloadOffset, payload, 0, payloadLength);
+
+        if (!DnsMessage.TryParseQuery(payload, out _))
+        {
+            // 畸形或响应方向的 53 包：原样放行
+            Send(buffer, length, ref address);
+            return;
+        }
+
+        var resolver = _dnsResolver!;
+        var token = _dnsCts.Token;
+        byte[] packetCopy = buffer[..length];
+        int packetLength = length;
+        var addressCopy = address;
+
+        _ = Task.Run(async () =>
+        {
+            var outcome = await resolver.ResolveAsync(
+                payload, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token);
+
+            if (!_running || _dnsHandle == IntPtr.Zero)
+            {
+                return;
+            }
+
+            try
+            {
+                if (outcome.Fallthrough)
+                {
+                    if (outcome.Reason != "shutdown")
+                    {
+                        // 失败回退：放行原查询，交给系统路径（可用性优先）
+                        SendTo(_dnsHandle, packetCopy, packetLength, ref addressCopy);
+                        Log.Info(
+                            $"event=DnsQuery name={outcome.Name} type={DnsMessage.TypeName(outcome.QType)} " +
+                            $"upstream=- result=fallback reason={outcome.Reason} elapsed={outcome.ElapsedMs}ms");
+                    }
+
+                    return;
+                }
+
+                if (DnsResponsePacket.TryBuild(packetCopy, packetLength, outcome.Response!, out var responsePacket))
+                {
+                    var inbound = addressCopy;
+                    inbound.Bits &= ~(1u << 17); // 翻转为入站：本地协议栈直接交付查询进程
+                    SendTo(_dnsHandle, responsePacket, responsePacket.Length, ref inbound);
+                    Interlocked.Increment(ref _dnsQueries);
+                    Log.Info(
+                        $"event=DnsQuery name={outcome.Name} type={DnsMessage.TypeName(outcome.QType)} " +
+                        $"upstream={outcome.Upstream} result={string.Join(',', outcome.Ips)} elapsed={outcome.ElapsedMs}ms");
+                }
+                else
+                {
+                    // 响应包构造失败：放行原查询保底
+                    SendTo(_dnsHandle, packetCopy, packetLength, ref addressCopy);
+                    Log.Info(
+                        $"event=DnsQuery name={outcome.Name} type={DnsMessage.TypeName(outcome.QType)} " +
+                        $"upstream=- result=fallback reason=build-failed elapsed={outcome.ElapsedMs}ms");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("DNS 回注失败（放行原查询保底）: " + ex.Message);
+                try
+                {
+                    SendTo(_dnsHandle, packetCopy, packetLength, ref addressCopy);
+                }
+                catch
+                {
+                    // 句柄可能已关闭
+                }
+            }
+        }, CancellationToken.None);
     }
 
     private void SweepTick()
