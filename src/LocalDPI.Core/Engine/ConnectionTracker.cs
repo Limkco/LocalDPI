@@ -64,12 +64,18 @@ public sealed class ConnectionTracker
     private readonly int _synTimeoutMs;
     private readonly int _responseTimeoutMs;
     private readonly int _idleTimeoutMs;
+    private readonly int _blockedWindowMs;
 
-    public ConnectionTracker(int synTimeoutMs = 3000, int responseTimeoutMs = 3000, int idleTimeoutMs = 60000)
+    public ConnectionTracker(
+        int synTimeoutMs = 3000,
+        int responseTimeoutMs = 3000,
+        int idleTimeoutMs = 60000,
+        int blockedWindowMs = 2000)
     {
         _synTimeoutMs = synTimeoutMs;
         _responseTimeoutMs = responseTimeoutMs;
         _idleTimeoutMs = idleTimeoutMs;
+        _blockedWindowMs = blockedWindowMs;
     }
 
     public int FlowCount => _flows.Count;
@@ -153,8 +159,16 @@ public sealed class ConnectionTracker
                 _flows.Remove(key);
                 if (rstFlow.HasFirstData)
                 {
-                    return new FlowSignal(
-                        FlowSignalKind.BlockedAfterHello, key, rstFlow.Host, rstFlow.Strategy);
+                    // 时间窗：只有首数据后短时间内的 RST 才视为 DPI 干扰信号。
+                    // 服务器用 RST 正常关闭连接是常见行为，晚到的 RST 不能换档，
+                    // 否则会把正常连接误判为阻断、毒害档位学习（真机日志实锤的回归点）。
+                    if (nowMs - rstFlow.FirstDataTime <= _blockedWindowMs)
+                    {
+                        return new FlowSignal(
+                            FlowSignalKind.BlockedAfterHello, key, rstFlow.Host, rstFlow.Strategy);
+                    }
+
+                    return null; // 晚到 RST = 正常关闭，不记失败、不换档
                 }
 
                 if (!rstFlow.SawSynAck)

@@ -34,6 +34,41 @@ internal static class EngineTests
     private static byte[] ServerData() =>
         Pkt.Inbound(Pkt.Ascii("HTTP/1.1 200 OK\r\n\r\n"), flags: 0x18, seq: 5001, ack: 1001);
 
+    public static void Late_Rst_After_Hello_Not_Blocked()
+    {
+        var store = new LearningStore(Path.Combine(TempDir, "learn-late.json"));
+        var engine = NewEngine(store);
+        long now = 5_000_000;
+
+        engine.OnOutbound(Syn(), Syn().Length, now);
+        engine.OnInbound(SynAck(), SynAck().Length, now + 10);
+        engine.OnOutbound(Hello("late.test"), Hello("late.test").Length, now + 20);
+
+        // 首数据后 5 秒的 RST = 正常关闭（超出 2s 干扰窗口）
+        var r = engine.OnInbound(RstIn(), RstIn().Length, now + 20 + 5000);
+        T.Eq(0, r.Events.Count, "晚到 RST 不产生事件");
+        T.Eq(0L, engine.StatsFailed, "不计失败");
+        T.Eq(0L, engine.StatsSwitches, "不换档");
+        T.False(store.TryGet("late.test", now + 5100, out _), "不写学习库");
+
+        // 对照：窗口内（100ms）RST 仍然是干扰信号并换档
+        engine.OnOutbound(Syn(), Syn().Length, now + 10_000);
+        engine.OnInbound(SynAck(), SynAck().Length, now + 10_010);
+        engine.OnOutbound(Hello("late.test"), Hello("late.test").Length, now + 10_020);
+        var r2 = engine.OnInbound(RstIn(), RstIn().Length, now + 10_120);
+        T.Eq(1, r2.Events.Count, "窗口内 RST 产生事件");
+        T.Eq(EngineEventKind.Blocked, r2.Events[0].Kind, "窗口内仍判 Blocked");
+        T.Eq(StrategyKind.SplitEarly, r2.Events[0].NextStrategy, "窗口内换档");
+    }
+
+    public static void FlowKey_Describe_Formats_Endpoints()
+    {
+        var src = new byte[] { 192, 168, 1, 10 };
+        var dst = new byte[] { 8, 8, 8, 8 };
+        var key = LocalDPI.Core.Engine.FlowKey.Create(true, false, src, 52344, dst, 443);
+        T.Eq("192.168.1.10:52344 -> 8.8.8.8:443", key.Describe(), "IPv4 四元组描述");
+    }
+
     public static void Success_Learns_Direct()
     {
         var store = new LearningStore(Path.Combine(TempDir, "learn1.json"));

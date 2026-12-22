@@ -94,9 +94,11 @@ dotnet run --project tests/LocalDPI.Tests -c Release   # 运行全部单元测�
 - 本地打包（Windows）：`./scripts/fetch-windivert.ps1` 下载并校验 WinDivert，
   再 `dotnet publish src/LocalDPI.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true`，
   把 `WinDivert.dll`、`WinDivert64.sys` 放到 exe 同目录。
-- 瘦身：publish 默认启用 `PublishTrimmed`（裁剪未使用托管代码）与单文件内置压缩、
-  关闭 ReadyToRun，保持**自包含**单文件——win-x64 ZIP 约 23 MB（未裁剪约 65 MB，exe 约 24 MB）。
-  裁剪警告在打包流水线中逐条捕获审计。
+- 发布体积：保持**自包含**单文件 + 单文件内置压缩、关闭 ReadyToRun，ZIP 约 65 MB。
+  **不启用裁剪**（`PublishTrimmed=false`）：真机验证 full 裁剪启动即崩
+  （`Control.SetAcceptDrops` TypeLoadException → 无主界面）、partial 裁剪控件销毁仍崩
+  （`Interop.UiaCore` → 关窗连环弹窗）——WinForms 官方不支持裁剪（NETSDK1175），
+  按“功能优先”回退；单文件压缩只压 bundle 不改 IL，无 GUI 风险。
 - 应用图标：多尺寸 `.ico`（16/32/48/256，原创设计），源文件
   `src/LocalDPI.App/Assets/appicon.ico`（由 `scripts/gen_icon.py` 生成）经 `ApplicationIcon`
   嵌入 exe，打包时校验 PE 图标资源；窗口与任务栏显示同一图标。

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using LocalDPI.Core.Driver;
 
 namespace LocalDPI.Tests;
@@ -49,6 +50,14 @@ internal static class DriverCleanupTests
             DriverCleanupPolicy.Decision.StopService,
             DriverCleanupPolicy.Decide(false, true, true),
             "无占用且在运行 → 停止");
+    }
+
+    public static void ServiceStatusProcess_Size_Is_36()
+    {
+        // 回归防线：漏字段会让 QueryServiceStatusEx 返回 ERROR_INSUFFICIENT_BUFFER(122)，
+        // 导致驱动退出清理静默失效（真机日志实锤过）。
+        T.Eq(36, Marshal.SizeOf<ServiceStatusProcess>(), "SERVICE_STATUS_PROCESS 必须 36 字节");
+        T.Eq(36, ServiceStatusInterop.ExpectedSize, "期望常量一致");
     }
 
     public static void Decide_Requires_Explicit_Values()

@@ -114,11 +114,16 @@ Add("学习/损坏文件容忍", LearningTests.Corrupt_File_Tolerated);
 Add("学习/快照排序", LearningTests.Snapshot_Sorted);
 Add("学习/未知策略名", LearningTests.Unknown_Strategy_Name_Defaults_Direct);
 
+// —— 引擎诊断与信号窗口 ——
+Add("引擎/晚到 RST 不判阻断", EngineTests.Late_Rst_After_Hello_Not_Blocked);
+Add("引擎/FlowKey 四元组描述", EngineTests.FlowKey_Describe_Formats_Endpoints);
+
 // —— 驱动清理决策 ——
 Add("驱动清理/服务名仅精确匹配", DriverCleanupTests.ServiceName_Only_Exact_WinDivert);
 Add("驱动清理/他人占用优先", DriverCleanupTests.Decide_Others_Detected_Wins);
 Add("驱动清理/无占用状态矩阵", DriverCleanupTests.Decide_No_Users_Matrix);
 Add("驱动清理/决策只依赖入参", DriverCleanupTests.Decide_Requires_Explicit_Values);
+Add("驱动清理/服务状态结构体36字节", DriverCleanupTests.ServiceStatusProcess_Size_Is_36);
 
 // —— 运行 ——
 int passed = 0;

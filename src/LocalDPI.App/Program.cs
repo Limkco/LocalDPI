@@ -6,10 +6,49 @@ namespace LocalDPI.App;
 
 internal static class Program
 {
+    private const string SingleInstanceGlobalName = @"Global\LocalDPI.SingleInstance";
+    private const string SingleInstanceLocalName = @"Local\LocalDPI.SingleInstance";
+
     [STAThread]
     private static void Main()
     {
-        // 最外层兜底：任何启动期异常都必须留下日志并弹出可见错误，禁止无声消失
+        // 单实例：命名互斥体（Global 优先，权限不足回退 Local），第二个实例可见提示后退出
+        Mutex? instanceMutex = null;
+        bool createdNew = false;
+        try
+        {
+            try
+            {
+                instanceMutex = new Mutex(true, SingleInstanceGlobalName, out createdNew);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                instanceMutex = new Mutex(true, SingleInstanceLocalName, out createdNew);
+            }
+
+            if (!createdNew)
+            {
+                try
+                {
+                    MessageBox.Show(
+                        "LocalDPI 已在运行，请检查任务栏或系统托盘，勿重复启动。",
+                        "LocalDPI",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch
+                {
+                    // 提示失败也直接退出
+                }
+
+                return;
+            }
+        }
+        catch
+        {
+            // 互斥体创建失败时放行（不因单实例功能阻塞主程序）
+        }
+
         try
         {
             RunApp();
@@ -37,6 +76,17 @@ internal static class Program
             catch
             {
                 // 连弹窗都失败时只能放弃（日志已尽力写入）
+            }
+        }
+        finally
+        {
+            try
+            {
+                instanceMutex?.Dispose();
+            }
+            catch
+            {
+                // ignore
             }
         }
     }

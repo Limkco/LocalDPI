@@ -16,20 +16,16 @@
     <Version>0.1.0</Version>
     <Product>LocalDPI</Product>
 
-    <!-- ===== 瘦身（仅影响 publish，不影响日常 build/test）=====
-         保持自包含单文件；单文件内置压缩；ReadyToRun 关闭。
-         裁剪策略：TrimMode=partial（程序集级裁剪）——
-         被引用程序集（System.Windows.Forms / System.Drawing.Common 等）内部 IL 完全不动，
-         只整体移除未被引用的程序集（如 WPF 三件套），避免 full 模式裁坏 WinForms
-         反射路径导致“启动无主界面”回归（官方 NETSDK1175：WinForms 不支持 full 裁剪）。 -->
-    <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>partial</TrimMode>
+    <!-- ===== 发布（仅影响 publish，不影响日常 build/test）=====
+         真机实锤：PublishTrimmed 的 full 模式启动即崩（Control.SetAcceptDrops
+         TypeLoadException → 无主界面），partial 模式控件销毁仍崩
+         （Interop.UiaCore → 关窗连环弹窗）——WinForms 官方不支持裁剪（NETSDK1175）。
+         按“功能优先”彻底回退裁剪：保持自包含单文件 + 内置压缩 + 关闭 ReadyToRun，
+         ZIP 约 65MB（裁剪版曾达 22.7MB，但功能不可用）。 -->
+    <PublishTrimmed>false</PublishTrimmed>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishReadyToRun>false</PublishReadyToRun>
-    <!-- SDK 默认禁止 WinForms 裁剪（NETSDK1175）；partial 下 WinForms 程序集原样保留，
-         仍需此开关以通过构建检查。 -->
-    <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
-  </PropertyGroup>
+</PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\LocalDPI.Core\LocalDPI.Core.csproj" />
