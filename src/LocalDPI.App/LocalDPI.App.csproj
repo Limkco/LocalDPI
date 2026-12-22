@@ -23,6 +23,10 @@
     <TrimMode>full</TrimMode>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishReadyToRun>false</PublishReadyToRun>
+    <!-- SDK 默认禁止 WinForms 裁剪（NETSDK1175）。本项目仅用基础控件、无 resx/
+         反射序列化，已做裁剪安全改造（STJ 源生成、无动态代码路径），
+         并在打包流水线上逐条审计全部裁剪警告后接受该风险。 -->
+    <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
   </PropertyGroup>
 
   <ItemGroup>
