@@ -2,9 +2,6 @@ name: Build Windows ZIP
 
 on:
   workflow_dispatch:
-  # TEMP(dev): 本分支 push 触发打包（交付前移除）
-  push:
-    branches: ['arena/**']
 
 jobs:
   build:
