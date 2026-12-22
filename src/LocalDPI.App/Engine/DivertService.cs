@@ -43,10 +43,25 @@ public sealed class DivertService : IDisposable
 
     private readonly Dictionary<FlowKey, HandshakeBuffer> _handshakeBuffers = new();
 
+    /// <summary>延迟分片暂扣项（第二段及之后的段）。</summary>
+    private readonly record struct PendingSegment(
+        byte[] Data,
+        WinDivertNative.WinDivertAddress Address,
+        FlowKey Key,
+        long FirstSentMs,
+        int DelayMs);
+
+    private readonly DelayScheduler<PendingSegment> _delayScheduler;
+    private readonly AutoResetEvent _delayWake = new(false);
+    private Thread? _delayThread;
+
     public DivertService(LearningStore store, AppConfig config)
     {
         _store = store;
         _config = config;
+        _delayScheduler = new DelayScheduler<PendingSegment>(
+            () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            maxAgeMs: 2000); // 暂扣超时上限 2 秒（延迟档最大 500ms，留足余量）
     }
 
     public bool IsRunning => _running;
@@ -126,6 +141,12 @@ public sealed class DivertService : IDisposable
                 };
                 _recvThread.Start();
                 _sweepTimer = new System.Threading.Timer(_ => SweepTick(), null, 1000, 1000);
+                _delayThread = new Thread(DelayLoop)
+                {
+                    IsBackground = true,
+                    Name = "LocalDPI-Delay",
+                };
+                _delayThread.Start();
                 Log.Info($"启动：tcp 已捕获，quicBlock={QuicBlockEnabled}");
             }
             catch
@@ -148,6 +169,31 @@ public sealed class DivertService : IDisposable
             }
 
             _running = false;
+
+            // 先等延迟线程退出（DelayLoop 不获取 _engineLock，锁内 Join 无死锁；
+            // 退出前不再发送任何暂扣段），再关句柄
+            _delayWake.Set();
+            var delayThread = _delayThread;
+            _delayThread = null;
+            if (delayThread != null)
+            {
+                if (delayThread.Join(2000))
+                {
+                    Log.Info("延迟发送线程已退出");
+                }
+                else
+                {
+                    Log.Error("延迟发送线程 2 秒内未退出");
+                }
+            }
+
+            int dropped = _delayScheduler.Count;
+            _delayScheduler.Clear();
+            if (dropped > 0)
+            {
+                Log.Info($"停止：丢弃 {dropped} 个未发送的延迟分片段");
+            }
+
             CloseHandles();
 
             _sweepTimer?.Dispose();
@@ -346,6 +392,19 @@ public sealed class DivertService : IDisposable
             return;
         }
 
+        // 连接关闭（RST/FIN）时丢弃该流的延迟暂扣段
+        if (info.TcpRst || info.TcpFin)
+        {
+            var flowKey = FlowKey.Create(
+                address.Outbound, info.IsIpv6, info.Src.GetBytes(), info.SrcPort,
+                info.Dst.GetBytes(), info.DstPort);
+            int dropped = _delayScheduler.DropForFlow(flowKey);
+            if (dropped > 0)
+            {
+                Log.Info($"event=DelayDropped flow={flowKey.Describe()} reason={(info.TcpRst ? "RST" : "FIN")} count={dropped}");
+            }
+        }
+
         lock (_engineLock)
         {
             if (!_running || _engine == null)
@@ -416,7 +475,7 @@ public sealed class DivertService : IDisposable
 
         var result = _engine!.OnOutbound(packet, packetLength, now);
         LogEvents(result.Events);
-        ExecutePlan(packet, packetLength, packetInfo, result.Plan, address);
+        ExecutePlan(packet, packetLength, packetInfo, result.Plan, address, now);
         FlushExpiredBuffers(now);
     }
 
@@ -607,7 +666,8 @@ public sealed class DivertService : IDisposable
         int packetLength,
         in ParsedPacket info,
         ConnectionPlan plan,
-        WinDivertNative.WinDivertAddress address)
+        WinDivertNative.WinDivertAddress address,
+        long nowMs)
     {
         if (plan.Prepend.Count == 0 && plan.Replace.Count == 0)
         {
@@ -627,13 +687,90 @@ public sealed class DivertService : IDisposable
         if (plan.Replace.Count == 0)
         {
             Send(packet, packetLength, ref address);
+            return;
         }
-        else
+
+        // 延迟分片：第一段立即发送，其余段交给延迟线程在 DelayMs 后补发
+        if (plan.DelayMs > 0 && plan.Replace.Count >= 2)
         {
-            foreach (var seg in plan.Replace)
+            SendSegment(packet, packetLength, info, plan.Replace[0], ref address);
+            long firstSentMs = nowMs;
+            var key = FlowKey.Create(
+                true, info.IsIpv6, info.Src.GetBytes(), info.SrcPort,
+                info.Dst.GetBytes(), info.DstPort);
+
+            int queued = 0;
+            for (int i = 1; i < plan.Replace.Count; i++)
             {
-                SendSegment(packet, packetLength, info, seg, ref address);
+                var data = BuildSegmentBytes(packet, packetLength, info, plan.Replace[i]);
+                _delayScheduler.Enqueue(
+                    key,
+                    new PendingSegment(data, address, key, firstSentMs, plan.DelayMs),
+                    plan.DelayMs);
+                queued++;
             }
+
+            _delayWake.Set();
+            Log.Info(
+                $"event=DelayQueued flow={key.Describe()} delay={plan.DelayMs} segs={queued}");
+            return;
+        }
+
+        foreach (var seg in plan.Replace)
+        {
+            SendSegment(packet, packetLength, info, seg, ref address);
+        }
+    }
+
+    /// <summary>
+    /// 延迟发送线程：到期补发暂扣段；不阻塞接收线程；
+    /// 暂扣期间连接 RST/FIN 由 DropForFlow 丢弃，兜底超时 2 秒。
+    /// </summary>
+    private void DelayLoop()
+    {
+        while (_running)
+        {
+            var due = _delayScheduler.DrainDue();
+            foreach (var item in due)
+            {
+                if (!_running)
+                {
+                    break;
+                }
+
+                var addr = item.Address;
+                if (!WinDivertNative.WinDivertSend(
+                        _tcpHandle, item.Data, (uint)item.Data.Length, out _, ref addr))
+                {
+                    int error = Marshal.GetLastWin32Error();
+                    if (_running && error != 6 && error != 232)
+                    {
+                        Log.Error($"延迟分段发送失败: {error}");
+                    }
+
+                    continue;
+                }
+
+                long actual = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - item.FirstSentMs;
+                Log.Info(
+                    $"event=DelaySent flow={item.Key.Describe()} " +
+                    $"delay={item.DelayMs} actual={actual}ms");
+            }
+
+            if (!_running)
+            {
+                break;
+            }
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long? next = _delayScheduler.NextDueMs;
+            int waitMs = 500;
+            if (next.HasValue)
+            {
+                waitMs = (int)Math.Clamp(next.Value - now, 0, 500);
+            }
+
+            _delayWake.WaitOne(waitMs);
         }
     }
 
@@ -644,7 +781,14 @@ public sealed class DivertService : IDisposable
         PlannedSegment seg,
         ref WinDivertNative.WinDivertAddress address)
     {
-        var segment = PacketTransform.BuildSegment(
+        var segment = BuildSegmentBytes(packet, packetLength, info, seg);
+        Send(segment, segment.Length, ref address);
+    }
+
+    private static byte[] BuildSegmentBytes(
+        byte[] packet, int packetLength, in ParsedPacket info, PlannedSegment seg)
+    {
+        return PacketTransform.BuildSegment(
             packet.AsSpan(0, packetLength),
             info,
             seg.PayloadRelOffset,
@@ -653,7 +797,6 @@ public sealed class DivertService : IDisposable
             seg.TtlOverride == 0 ? null : seg.TtlOverride,
             seg.CorruptChecksum,
             seg.Replacement);
-        Send(segment, segment.Length, ref address);
     }
 
     private void Send(byte[] packet, int length, ref WinDivertNative.WinDivertAddress address)

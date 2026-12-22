@@ -35,6 +35,28 @@ internal static class LearningTests
         }
     }
 
+    public static void New_Strategy_Names_Roundtrip()
+    {
+        var path = NewPath();
+        try
+        {
+            var store = new LearningStore(path);
+            store.Record("delay.example", LocalDPI.Core.Strategy.StrategyKind.SplitDelay200, 1000);
+            store.Record("old.example", LocalDPI.Core.Strategy.StrategyKind.FakeLowTtl, 1000);
+
+            var loaded = new LearningStore(path);
+            loaded.Load();
+            T.True(loaded.TryGet("delay.example", 2000, out var s1), "新档位可读");
+            T.Eq(LocalDPI.Core.Strategy.StrategyKind.SplitDelay200, s1, "新档位往返");
+            T.True(loaded.TryGet("old.example", 2000, out var s2), "旧档位记录可读");
+            T.Eq(LocalDPI.Core.Strategy.StrategyKind.FakeLowTtl, s2, "旧记录兼容");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     public static void Json_Has_Only_Three_Fields()
     {
         var path = NewPath();

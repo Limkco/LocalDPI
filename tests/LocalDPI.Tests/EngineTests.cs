@@ -133,7 +133,8 @@ internal static class EngineTests
         long now = 3_000_000;
 
         var expected = StrategyKind.Direct;
-        for (int i = 0; i < 8; i++)
+        var ladderLen = StrategyLadder.Default.Length;
+        for (int i = 0; i < ladderLen; i++)
         {
             engine.OnOutbound(Syn(), Syn().Length, now);
             engine.OnInbound(SynAck(), SynAck().Length, now + 5);
@@ -148,9 +149,9 @@ internal static class EngineTests
             now += 10_000;
         }
 
-        T.Eq(StrategyKind.Direct, expected, "8 档后回绕到 Direct");
-        T.Eq(8L, engine.StatsFailed, "失败计数");
-        T.Eq(8L, engine.StatsSwitches, "切换计数");
+        T.Eq(StrategyKind.Direct, expected, "全档后回绕到 Direct");
+        T.Eq((long)ladderLen, engine.StatsFailed, "失败计数");
+        T.Eq((long)ladderLen, engine.StatsSwitches, "切换计数");
         T.False(store.TryGet("cycle.test", now, out _), "全部失败不写库");
     }
 

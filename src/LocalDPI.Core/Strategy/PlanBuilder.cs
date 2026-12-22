@@ -50,6 +50,15 @@ public static class PlanBuilder
                 return Split(payload, len / 2);
             }
 
+            case StrategyKind.SplitDelay50:
+                return SplitDelayed(payload, targetStart, targetEnd, 50);
+
+            case StrategyKind.SplitDelay200:
+                return SplitDelayed(payload, targetStart, targetEnd, 200);
+
+            case StrategyKind.SplitDelay500:
+                return SplitDelayed(payload, targetStart, targetEnd, 500);
+
             case StrategyKind.OutOfOrder:
             {
                 int k = Math.Clamp(len / 2, 1, len - 1);
@@ -132,6 +141,42 @@ public static class PlanBuilder
             default:
                 return ConnectionPlan.Pass;
         }
+    }
+
+    /// <summary>
+    /// 延迟分片：切割点取 SNI/Host 中点（干扰设备必须重组才能看到完整关键字），
+    /// 第一段立即发送，第二段延迟 delayMs 由调度器补发。
+    /// </summary>
+    private static ConnectionPlan SplitDelayed(
+        ReadOnlySpan<byte> payload, int targetStart, int targetEnd, int delayMs)
+    {
+        int len = payload.Length;
+        int k;
+        if (targetStart >= 4 && targetEnd > targetStart && targetEnd < len - 1)
+        {
+            k = targetStart + ((targetEnd - targetStart) / 2);
+            if (k < 1)
+            {
+                k = 1;
+            }
+
+            if (k >= len)
+            {
+                k = len - 1;
+            }
+        }
+        else
+        {
+            k = len / 2;
+        }
+
+        var plan = Split(payload, k);
+        if (plan.IsPassThrough || plan.Replace.Count < 2)
+        {
+            return plan; // 切分失败时回退直连
+        }
+
+        return ConnectionPlan.Create(false, Array.Empty<PlannedSegment>(), plan.Replace.ToArray(), delayMs);
     }
 
     private static ConnectionPlan Split(ReadOnlySpan<byte> payload, int k)

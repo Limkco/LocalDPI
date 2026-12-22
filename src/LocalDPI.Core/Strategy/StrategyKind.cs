@@ -17,6 +17,15 @@ public enum StrategyKind
     /// <summary>在 SNI/Host 结束处分片。</summary>
     SplitAfterSni,
 
+    /// <summary>延迟分片：SNI 中点切分，第二段延迟 50ms 发送（对抗跨段重组型干扰）。</summary>
+    SplitDelay50,
+
+    /// <summary>延迟分片：第二段延迟 200ms。</summary>
+    SplitDelay200,
+
+    /// <summary>延迟分片：第二段延迟 500ms。</summary>
+    SplitDelay500,
+
     /// <summary>乱序发送：后半段先发。</summary>
     OutOfOrder,
 
@@ -39,6 +48,9 @@ public static class StrategyLadder
         StrategyKind.SplitEarly,
         StrategyKind.SplitMid,
         StrategyKind.SplitAfterSni,
+        StrategyKind.SplitDelay50,
+        StrategyKind.SplitDelay200,
+        StrategyKind.SplitDelay500,
         StrategyKind.OutOfOrder,
         StrategyKind.SniCaseRandomize,
         StrategyKind.FakeBadChecksum,
