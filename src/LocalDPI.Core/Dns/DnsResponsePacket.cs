@@ -49,8 +49,8 @@ public static class DnsResponsePacket
         }
         else
         {
-            // 互换 src/dst（IPv4：12..20）
-            Swap(packet, 12, 20, 4);
+            // 互换 src/dst（IPv4：src=12..16，dst=16..20）
+            Swap(packet, 12, 16, 4);
             BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2), (ushort)newTotalLength);
             packet[8] = 64; // TTL
             // 重算 IPv4 头校验和
