@@ -2,15 +2,6 @@ name: Build Windows ZIP
 
 on:
   workflow_dispatch:
-  # TEMP(dev): 开发分支 push 触发以运行打包与体积测量（验证后移除，交付仅保留手动触发）
-  push:
-    branches:
-      - 'arena/**'
-    paths:
-      - 'src/**'
-      - 'scripts/**'
-      - 'third_party/**'
-      - '.github/workflows/release.yml'
 
 jobs:
   build:
