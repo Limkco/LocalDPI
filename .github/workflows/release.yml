@@ -21,14 +21,20 @@ jobs:
         run: ./scripts/fetch-windivert.ps1
 
       - name: Publish single-file win-x64
-        run: >
-          dotnet publish src/LocalDPI.App
-          -c Release
-          -r win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:DebugType=none
-          -o publish/LocalDPI
+        shell: pwsh
+        run: |
+          dotnet publish src/LocalDPI.App `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:DebugType=none `
+            -o publish/LocalDPI 2>&1 | Tee-Object -FilePath publish.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # 裁剪/构建警告转成注解，便于审计
+          Select-String -Path publish.log -Pattern 'warning (IL\d+|CS\d+|MSB\d+|NETSDK\d+)' |
+            Select-Object -First 80 |
+            ForEach-Object { Write-Host "::warning::$($_.Line.Trim())" }
+          $exe = Get-Item publish/LocalDPI/LocalDPI.exe
+          $dir = (Get-ChildItem publish/LocalDPI -Recurse -File | Measure-Object Length -Sum).Sum
+          Write-Host "::notice title=Size::exe=$($exe.Length) publishDir=$dir"
 
       - name: Assemble package
         shell: pwsh
@@ -39,8 +45,76 @@ jobs:
           Copy-Item README.md publish/LocalDPI/
           $zip = "LocalDPI-win-x64-${{ github.run_number }}.zip"
           Compress-Archive -Path publish/LocalDPI/* -DestinationPath $zip -Force
-          Write-Host "Package: $zip"
-          Get-ChildItem publish/LocalDPI | Select-Object Name, Length
+          $zipItem = Get-Item $zip
+          Write-Host "::notice title=Size::zip=$($zipItem.Length)"
+          Get-ChildItem publish/LocalDPI | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+
+      - name: Verify package contents
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem LocalDPI-win-x64-*.zip | Select-Object -First 1
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+          try {
+            $names = @($archive.Entries | ForEach-Object { $_.FullName })
+            Write-Host "ZIP entries: $($names.Count)"
+            $names | ForEach-Object { Write-Host "  $_" }
+            $required = @("LocalDPI.exe", "WinDivert.dll", "WinDivert64.sys", "LICENSE.WinDivert.txt", "README.md")
+            foreach ($r in $required) {
+              if ($names -notcontains $r) { throw "ZIP 缺少必需文件: $r" }
+            }
+            $exeEntry = $archive.Entries | Where-Object { $_.FullName -eq "LocalDPI.exe" }
+            Write-Host "::notice title=ZIP::LocalDPI.exe=$($exeEntry.Length)B compressed=$($exeEntry.CompressedLength)B total=$($zip.Length)B"
+            Write-Host "必需文件齐全 ✓"
+          } finally {
+            $archive.Dispose()
+          }
+
+          # 校验 exe 内确实嵌入了图标资源（RT_GROUP_ICON=14 / RT_ICON=3）
+          function Get-PeResourceTypes([string]$path) {
+            $b = [IO.File]::ReadAllBytes($path)
+            if ($b.Length -lt 0x40 -or $b[0] -ne 0x4D -or $b[1] -ne 0x5A) { throw "不是 MZ 文件" }
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            if ([BitConverter]::ToUInt32($b, $pe) -ne 0x00004550) { throw "不是 PE 文件" }
+            $coff = $pe + 4
+            $numSec = [BitConverter]::ToUInt16($b, $coff + 2)
+            $sizeOpt = [BitConverter]::ToUInt16($b, $coff + 16)
+            $opt = $coff + 20
+            $magic = [BitConverter]::ToUInt16($b, $opt)
+            $dd = if ($magic -eq 0x20B) { $opt + 112 } else { $opt + 96 }
+            $resRva = [BitConverter]::ToUInt32($b, $dd + 16)
+            if ($resRva -eq 0) { return @() }
+            $secTab = $opt + $sizeOpt
+            $resFileOff = -1
+            for ($i = 0; $i -lt $numSec; $i++) {
+              $s = $secTab + ($i * 40)
+              $vaddr = [BitConverter]::ToUInt32($b, $s + 12)
+              $vsize = [BitConverter]::ToUInt32($b, $s + 8)
+              $rawsz = [BitConverter]::ToUInt32($b, $s + 16)
+              $rawptr = [BitConverter]::ToUInt32($b, $s + 20)
+              $span = [Math]::Max([int64]$vsize, [int64]$rawsz)
+              if ([int64]$resRva -ge [int64]$vaddr -and [int64]$resRva -lt ([int64]$vaddr + $span)) {
+                $resFileOff = [int64]$rawptr + ([int64]$resRva - [int64]$vaddr)
+                break
+              }
+            }
+            if ($resFileOff -lt 0) { throw "未找到资源节" }
+            $named = [BitConverter]::ToUInt16($b, $resFileOff + 12)
+            $ids = [BitConverter]::ToUInt16($b, $resFileOff + 14)
+            $types = @()
+            for ($e = 0; $e -lt ($named + $ids); $e++) {
+              $ent = $resFileOff + 16 + ($e * 8)
+              $nameOrId = [BitConverter]::ToUInt32($b, $ent)
+              if (([int64]$nameOrId -shr 31) -eq 0) { $types += [int]($nameOrId -band 0xFFFF) }
+            }
+            return $types
+          }
+
+          $types = Get-PeResourceTypes "publish/LocalDPI/LocalDPI.exe"
+          Write-Host "PE 资源类型: $($types -join ',')"
+          if ($types -notcontains 14) { throw "exe 缺少 RT_GROUP_ICON —— 图标未嵌入" }
+          if ($types -notcontains 3) { throw "exe 缺少 RT_ICON —— 图标未嵌入" }
+          Write-Host "::notice title=Icon::exe 内嵌图标资源校验通过（RT_GROUP_ICON + RT_ICON）"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7.0.2

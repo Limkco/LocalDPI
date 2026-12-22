@@ -7,16 +7,35 @@
     <RootNamespace>LocalDPI.App</RootNamespace>
     <AssemblyName>LocalDPI</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 应用图标（多尺寸 .ico，源文件在 Assets/ 下，由 scripts/gen_icon.py 生成） -->
+    <ApplicationIcon>Assets\appicon.ico</ApplicationIcon>
     <!-- 允许在 Linux CI 上交叉构建 net8.0-windows 目标 -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <Description>本地 DPI 干扰处理工具（WinDivert + 策略引擎）</Description>
     <Version>0.1.0</Version>
     <Product>LocalDPI</Product>
+
+    <!-- ===== 瘦身（仅影响 publish，不影响日常 build/test）=====
+         保持自包含单文件；裁剪未使用托管代码；单文件内置压缩；
+         ReadyToRun 关闭（开启会显著增大体积，本项目无热路径 JIT 需求）。 -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <!-- SDK 默认禁止 WinForms 裁剪（NETSDK1175）。本项目仅用基础控件、无 resx/
+         反射序列化，已做裁剪安全改造（STJ 源生成、无动态代码路径），
+         并在打包流水线上逐条审计全部裁剪警告后接受该风险。 -->
+    <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\LocalDPI.Core\LocalDPI.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 图标源文件入库 -->
+    <Content Include="Assets\appicon.ico" />
   </ItemGroup>
 
 </Project>

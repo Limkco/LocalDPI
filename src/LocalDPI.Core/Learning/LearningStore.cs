@@ -15,23 +15,6 @@ public sealed class LearningStore
 {
     public static readonly TimeSpan DefaultTtl = TimeSpan.FromDays(7);
 
-    private sealed class Entry
-    {
-        [JsonPropertyName("Host")]
-        public string Host { get; set; } = string.Empty;
-
-        [JsonPropertyName("Strategy")]
-        public string Strategy { get; set; } = string.Empty;
-
-        [JsonPropertyName("TimeUtcMs")]
-        public long TimeUtcMs { get; set; }
-    }
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-    };
-
     private readonly string _path;
     private readonly TimeSpan _ttl;
     private readonly object _sync = new();
@@ -60,7 +43,7 @@ public sealed class LearningStore
                 }
 
                 string json = File.ReadAllText(_path);
-                var list = JsonSerializer.Deserialize<List<Entry>>(json, JsonOptions);
+                var list = JsonSerializer.Deserialize(json, LearningJsonContext.Default.ListLearningRecordEntry);
                 if (list == null)
                 {
                     return;
@@ -174,7 +157,7 @@ public sealed class LearningStore
             }
 
             var list = _entries
-                .Select(kv => new Entry
+                .Select(kv => new LearningRecordEntry
                 {
                     Host = kv.Key,
                     Strategy = StrategyLadder.ToName(kv.Value.Strategy),
@@ -183,7 +166,7 @@ public sealed class LearningStore
                 .OrderBy(e => e.Host, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            string json = JsonSerializer.Serialize(list, JsonOptions);
+            string json = JsonSerializer.Serialize(list, LearningJsonContext.Default.ListLearningRecordEntry);
             string tmp = _path + ".tmp";
             File.WriteAllText(tmp, json);
             File.Move(tmp, _path, overwrite: true);

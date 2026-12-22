@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace LocalDPI.App;
 
 /// <summary>应用配置（当前仅 QUIC 阻断开关）。</summary>
@@ -13,7 +11,8 @@ public sealed class AppConfig
         {
             if (File.Exists(AppPaths.ConfigFile))
             {
-                var cfg = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(AppPaths.ConfigFile));
+                var cfg = System.Text.Json.JsonSerializer.Deserialize(
+                    File.ReadAllText(AppPaths.ConfigFile), ConfigJsonContext.Default.AppConfig);
                 if (cfg != null)
                 {
                     return cfg;
@@ -34,7 +33,9 @@ public sealed class AppConfig
         {
             AppPaths.Ensure();
             string tmp = AppPaths.ConfigFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(
+                tmp,
+                System.Text.Json.JsonSerializer.Serialize(this, ConfigJsonContext.Default.AppConfig));
             File.Move(tmp, AppPaths.ConfigFile, overwrite: true);
         }
         catch
