@@ -58,8 +58,10 @@ public static class DnsResponsePacket
             Checksum.WriteIpv4Checksum(packet, ipCk);
         }
 
-        // UDP 头拷贝并改长度
+        // UDP 头拷贝、互换端口、改长度
         span.Slice(udpOffset, UdpHeaderLength).CopyTo(packet.AsSpan(udpOffset));
+        (packet[udpOffset], packet[udpOffset + 2]) = (packet[udpOffset + 2], packet[udpOffset]);
+        (packet[udpOffset + 1], packet[udpOffset + 3]) = (packet[udpOffset + 3], packet[udpOffset + 1]);
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(udpOffset + 4), (ushort)(UdpHeaderLength + dnsResponse.Length));
         dnsResponse.CopyTo(packet.AsSpan(payloadOffset));
 

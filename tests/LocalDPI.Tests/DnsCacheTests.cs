@@ -13,7 +13,7 @@ internal static class DnsCacheTests
         cache.Set("a.test", DnsMessage.TypeA, records, nowMs: 1000);
         T.True(cache.TryGet("A.TEST", DnsMessage.TypeA, 2000, out var got, out uint ttl), "命中（大小写不敏感）");
         T.Eq(1, got.Count, "记录数");
-        T.Eq(60u, ttl, "剩余 TTL=60");
+        T.Eq(59u, ttl, "剩余 TTL=59（60s - 已过 1s）");
 
         T.True(cache.TryGet("a.test", DnsMessage.TypeA, 30_000, out _, out uint mid), "30 秒后仍命中");
         T.Eq(31u, mid, "剩余 TTL 递减");
