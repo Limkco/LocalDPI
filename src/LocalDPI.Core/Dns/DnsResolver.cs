@@ -111,5 +111,5 @@ public sealed class DnsResolver
 
     private static string FormatIp(byte[] ip) => ip.Length == 4
         ? $"{ip[0]}.{ip[1]}.{ip[2]}.{ip[3]}"
-        : System.Net.IPAddress.Parse(ip).ToString();
+        : new System.Net.IPAddress(ip).ToString();
 }

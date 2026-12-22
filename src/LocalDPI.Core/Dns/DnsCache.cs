@@ -45,9 +45,10 @@ public sealed class DnsCache
                 return false;
             }
 
-            remainingTtlSeconds = (uint)Math.Max(1, (remainingMs + 999) / 1000);
+            uint remaining = (uint)Math.Max(1, (remainingMs + 999) / 1000);
+            remainingTtlSeconds = remaining;
             records = entry.Records
-                .Select(r => new DnsRecord(r.Type, r.Ip, remainingTtlSeconds))
+                .Select(r => new DnsRecord(r.Type, r.Ip, remaining))
                 .ToList();
             return true;
         }

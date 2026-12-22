@@ -203,7 +203,6 @@ public static class DnsMessage
         TypeA => "A",
         TypeAAAA => "AAAA",
         5 => "CNAME",
-        28 => "AAAA",
         16 => "TXT",
         33 => "SRV",
         _ => type.ToString(),
