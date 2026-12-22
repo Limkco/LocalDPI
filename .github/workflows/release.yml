@@ -79,6 +79,52 @@ jobs:
             $archive.Dispose()
           }
 
+          # 校验 exe 内确实嵌入了图标资源（RT_GROUP_ICON=14 / RT_ICON=3）
+          function Get-PeResourceTypes([string]$path) {
+            $b = [IO.File]::ReadAllBytes($path)
+            if ($b.Length -lt 0x40 -or $b[0] -ne 0x4D -or $b[1] -ne 0x5A) { throw "不是 MZ 文件" }
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            if ([BitConverter]::ToUInt32($b, $pe) -ne 0x00004550) { throw "不是 PE 文件" }
+            $coff = $pe + 4
+            $numSec = [BitConverter]::ToUInt16($b, $coff + 2)
+            $sizeOpt = [BitConverter]::ToUInt16($b, $coff + 16)
+            $opt = $coff + 20
+            $magic = [BitConverter]::ToUInt16($b, $opt)
+            $dd = if ($magic -eq 0x20B) { $opt + 112 } else { $opt + 96 }
+            $resRva = [BitConverter]::ToUInt32($b, $dd + 16)
+            if ($resRva -eq 0) { return @() }
+            $secTab = $opt + $sizeOpt
+            $resFileOff = -1
+            for ($i = 0; $i -lt $numSec; $i++) {
+              $s = $secTab + ($i * 40)
+              $vaddr = [BitConverter]::ToUInt32($b, $s + 12)
+              $vsize = [BitConverter]::ToUInt32($b, $s + 8)
+              $rawsz = [BitConverter]::ToUInt32($b, $s + 16)
+              $rawptr = [BitConverter]::ToUInt32($b, $s + 20)
+              $span = [Math]::Max([int64]$vsize, [int64]$rawsz)
+              if ([int64]$resRva -ge [int64]$vaddr -and [int64]$resRva -lt ([int64]$vaddr + $span)) {
+                $resFileOff = [int64]$rawptr + ([int64]$resRva - [int64]$vaddr)
+                break
+              }
+            }
+            if ($resFileOff -lt 0) { throw "未找到资源节" }
+            $named = [BitConverter]::ToUInt16($b, $resFileOff + 12)
+            $ids = [BitConverter]::ToUInt16($b, $resFileOff + 14)
+            $types = @()
+            for ($e = 0; $e -lt ($named + $ids); $e++) {
+              $ent = $resFileOff + 16 + ($e * 8)
+              $nameOrId = [BitConverter]::ToUInt32($b, $ent)
+              if (([int64]$nameOrId -shr 31) -eq 0) { $types += [int]($nameOrId -band 0xFFFF) }
+            }
+            return $types
+          }
+
+          $types = Get-PeResourceTypes "publish/LocalDPI/LocalDPI.exe"
+          Write-Host "PE 资源类型: $($types -join ',')"
+          if ($types -notcontains 14) { throw "exe 缺少 RT_GROUP_ICON —— 图标未嵌入" }
+          if ($types -notcontains 3) { throw "exe 缺少 RT_ICON —— 图标未嵌入" }
+          Write-Host "::notice title=Icon::exe 内嵌图标资源校验通过（RT_GROUP_ICON + RT_ICON）"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v7.0.2
         with:

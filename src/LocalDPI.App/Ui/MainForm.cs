@@ -31,6 +31,13 @@ public sealed class MainForm : Form
         _service = new DivertService(store, config);
 
         Text = "LocalDPI";
+        // 窗口/任务栏显示与 exe 相同的应用图标
+        var appIcon = AppIcon.Cached;
+        if (appIcon != null)
+        {
+            Icon = appIcon;
+        }
+
         ClientSize = new Size(470, 320);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;

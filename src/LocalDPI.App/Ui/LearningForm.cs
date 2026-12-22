@@ -14,6 +14,12 @@ public sealed class LearningForm : Form
         _store = store;
 
         Text = "学习记录";
+        var appIcon = AppIcon.Cached;
+        if (appIcon != null)
+        {
+            Icon = appIcon;
+        }
+
         ClientSize = new Size(520, 380);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
