@@ -95,7 +95,7 @@ Add("状态机/主机名大小写", TrackerAndStateTests.StateMachine_CaseInsens
 // —— 引擎端到端 ——
 Add("引擎/成功学习 Direct", EngineTests.Success_Learns_Direct);
 Add("引擎/RST 后切换档位", EngineTests.Rst_After_Hello_Advances_Strategy);
-Add("引擎/超时循环八档回绕", EngineTests.Timeout_Advances_And_Cycles);
+Add("引擎/超时循环全档回绕", EngineTests.Timeout_Advances_And_Cycles);
 Add("引擎/SYN 超时无主机", EngineTests.Syn_Timeout_No_Host);
 Add("引擎/SYN 阶段 RST", EngineTests.Handshake_Rst_No_Host);
 Add("引擎/HTTP 流学习", EngineTests.Http_Flow_Learns_Host);
