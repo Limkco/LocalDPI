@@ -17,15 +17,17 @@
     <Product>LocalDPI</Product>
 
     <!-- ===== 瘦身（仅影响 publish，不影响日常 build/test）=====
-         保持自包含单文件；裁剪未使用托管代码；单文件内置压缩；
-         ReadyToRun 关闭（开启会显著增大体积，本项目无热路径 JIT 需求）。 -->
+         保持自包含单文件；单文件内置压缩；ReadyToRun 关闭。
+         裁剪策略：TrimMode=partial（程序集级裁剪）——
+         被引用程序集（System.Windows.Forms / System.Drawing.Common 等）内部 IL 完全不动，
+         只整体移除未被引用的程序集（如 WPF 三件套），避免 full 模式裁坏 WinForms
+         反射路径导致“启动无主界面”回归（官方 NETSDK1175：WinForms 不支持 full 裁剪）。 -->
     <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>full</TrimMode>
+    <TrimMode>partial</TrimMode>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishReadyToRun>false</PublishReadyToRun>
-    <!-- SDK 默认禁止 WinForms 裁剪（NETSDK1175）。本项目仅用基础控件、无 resx/
-         反射序列化，已做裁剪安全改造（STJ 源生成、无动态代码路径），
-         并在打包流水线上逐条审计全部裁剪警告后接受该风险。 -->
+    <!-- SDK 默认禁止 WinForms 裁剪（NETSDK1175）；partial 下 WinForms 程序集原样保留，
+         仍需此开关以通过构建检查。 -->
     <_SuppressWinFormsTrimError>true</_SuppressWinFormsTrimError>
   </PropertyGroup>
 

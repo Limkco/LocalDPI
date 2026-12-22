@@ -9,6 +9,53 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        // 最外层兜底：任何启动期异常都必须留下日志并弹出可见错误，禁止无声消失
+        try
+        {
+            RunApp();
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                Log.Error("启动失败（未处理）: " + ex);
+            }
+            catch
+            {
+                // 日志失败也继续，尽力弹窗
+            }
+
+            try
+            {
+                MessageBox.Show(
+                    "LocalDPI 启动失败：\n" + ex.Message +
+                    "\n\n详细信息已写入日志：\n" + SafeLogPath(),
+                    "LocalDPI",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            catch
+            {
+                // 连弹窗都失败时只能放弃（日志已尽力写入）
+            }
+        }
+    }
+
+    private static string SafeLogPath()
+    {
+        try
+        {
+            return AppPaths.LogFile;
+        }
+        catch
+        {
+            return "（日志路径不可用）";
+        }
+    }
+
+    private static void RunApp()
+    {
+        Log.Info("启动：初始化界面参数");
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -39,6 +86,18 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             Log.Error("严重错误: " + args.ExceptionObject);
+            try
+            {
+                MessageBox.Show(
+                    "发生严重错误，程序将退出：\n" + args.ExceptionObject,
+                    "LocalDPI",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            catch
+            {
+                // 进程即将终止，尽力而为
+            }
         };
 
         // 兜底：覆盖未经过 FormClosing 的退出路径（幂等，多次触发只执行一次）
@@ -65,12 +124,16 @@ internal static class Program
             }
         };
 
+        Log.Info("启动：加载配置与学习记录");
         var store = new LearningStore(AppPaths.LearningFile);
         store.Load();
         var config = AppConfig.Load();
 
         Log.Info($"启动程序：学习记录 {store.Count} 条，quicBlock={config.BlockQuic}");
 
-        Application.Run(new MainForm(store, config));
+        Log.Info("启动：创建主窗体");
+        var mainForm = new MainForm(store, config);
+        Log.Info("启动：进入消息循环");
+        Application.Run(mainForm);
     }
 }
